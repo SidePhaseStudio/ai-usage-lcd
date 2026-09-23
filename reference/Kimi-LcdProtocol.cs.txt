@@ -1,0 +1,354 @@
+using System.IO.Ports;
+using System.Management;
+
+namespace LcdPanelApp;
+
+/// <summary>
+/// Implements the Turing Smart Screen "Revision A" protocol for the
+/// 3.5" 320×480 USB LCD panel (VID_1A86 PID_5722).
+/// </summary>
+public sealed class LcdProtocol : IDisposable
+{
+    private SerialPort? _port;
+    private readonly object _lock = new();
+    private bool _disposed;
+
+    // Panel constants
+    public const int Width = 320;
+    public const int Height = 480;
+    public const int BaudRate = 115200;
+
+    // Command bytes
+    private const byte CmdHello = 69;
+    private const byte CmdReset = 101;
+    private const byte CmdClear = 102;
+    private const byte CmdScreenOff = 108;
+    private const byte CmdScreenOn = 109;
+    private const byte CmdSetBrightness = 110;
+    private const byte CmdSetOrientation = 121;
+    private const byte CmdDisplayBitmap = 197;
+
+    public bool IsConnected => _port is { IsOpen: true };
+
+    /// <summary>
+    /// Auto-detect the correct COM port by VID/PID and product string.
+    /// </summary>
+    public static string? FindComPort()
+    {
+        try
+        {
+            using var searcher = new ManagementObjectSearcher(
+                "SELECT DeviceID, PNPDeviceID, Name FROM Win32_SerialPort");
+
+            foreach (ManagementObject port in searcher.Get())
+            {
+                string? pnpId = port["PNPDeviceID"]?.ToString() ?? "";
+                string? name = port["Name"]?.ToString() ?? "";
+                string? deviceId = port["DeviceID"]?.ToString();
+
+                if (string.IsNullOrEmpty(deviceId)) continue;
+
+                // Match VID_1A86&PID_5722
+                if (pnpId.Contains("VID_1A86", StringComparison.OrdinalIgnoreCase) &&
+                    pnpId.Contains("PID_5722", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Also verify product string if available
+                    if (name.Contains("USB35INCHIPSV2", StringComparison.OrdinalIgnoreCase) ||
+                        pnpId.Contains("USB35INCHIPSV2", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return deviceId;
+                    }
+
+                    // Fallback: VID/PID match is strong enough
+                    return deviceId;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[LCD] WMI port enumeration failed: {ex.Message}");
+        }
+
+        // Last resort: brute-force check every port's PnP info
+        foreach (string portName in SerialPort.GetPortNames())
+        {
+            try
+            {
+                using var searcher = new ManagementObjectSearcher(
+                    $"SELECT PNPDeviceID, Name FROM Win32_PnPEntity WHERE Name LIKE '%{portName}%'");
+                foreach (ManagementObject dev in searcher.Get())
+                {
+                    string? pnpId = dev["PNPDeviceID"]?.ToString() ?? "";
+                    if (pnpId.Contains("VID_1A86", StringComparison.OrdinalIgnoreCase) &&
+                        pnpId.Contains("PID_5722", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return portName;
+                    }
+                }
+            }
+            catch { /* ignore */ }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Open the serial port and run the full init sequence.
+    /// </summary>
+    public bool Connect(string? portName = null)
+    {
+        lock (_lock)
+        {
+            Disconnect();
+
+            if (string.IsNullOrEmpty(portName))
+            {
+                portName = FindComPort();
+                if (string.IsNullOrEmpty(portName))
+                {
+                    Console.WriteLine("[LCD] No panel found — check USB connection.");
+                    return false;
+                }
+                Console.WriteLine($"[LCD] Auto-detected panel on {portName}");
+            }
+            else
+            {
+                Console.WriteLine($"[LCD] Using configured port {portName}");
+            }
+
+            try
+            {
+                _port = new SerialPort(portName, BaudRate, Parity.None, 8, StopBits.One)
+                {
+                    Handshake = Handshake.RequestToSend, // RTS/CTS required!
+                    ReadTimeout = 2000,
+                    WriteTimeout = 5000,
+                    DtrEnable = false,
+                    RtsEnable = false
+                };
+                _port.Open();
+
+                // Drain any stale data
+                _port.DiscardInBuffer();
+                _port.DiscardOutBuffer();
+
+                Thread.Sleep(100);
+
+                Hello();
+                SetOrientation(LcdOrientation.Portrait, Width, Height);
+                SetBrightness(65);
+                // Initial full-frame paint is done by the caller
+
+                Console.WriteLine("[LCD] Connected and initialized.");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[LCD] Connect failed: {ex.Message}");
+                Disconnect();
+                return false;
+            }
+        }
+    }
+
+    public void Disconnect()
+    {
+        lock (_lock)
+        {
+            if (_port != null)
+            {
+                try { _port.Close(); } catch { /* ignore */ }
+                _port.Dispose();
+                _port = null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Send HELLO and optionally read response.
+    /// </summary>
+    public void Hello()
+    {
+        // Write 6 raw bytes of 0x45 (not the packed format)
+        byte[] hello = [CmdHello, CmdHello, CmdHello, CmdHello, CmdHello, CmdHello];
+        WriteRaw(hello);
+
+        try
+        {
+            byte[] response = new byte[6];
+            int read = _port?.Read(response, 0, 6) ?? 0;
+            if (read == 6 && response.All(b => b == 0x01))
+            {
+                Console.WriteLine("[LCD] Panel responded: 320×480 Rev A confirmed.");
+            }
+        }
+        catch (TimeoutException)
+        {
+            // No response = official Turing panel, same protocol, same resolution
+            Console.WriteLine("[LCD] No hello response — assuming official Turing panel (320×480).");
+        }
+    }
+
+    public void Reset()
+    {
+        WritePackedCommand(0, 0, 0, 0, CmdReset);
+    }
+
+    public void Clear()
+    {
+        // Quirk: set orientation to PORTRAIT immediately before calling
+        SetOrientation(LcdOrientation.Portrait, Width, Height);
+        WritePackedCommand(0, 0, 0, 0, CmdClear);
+    }
+
+    public void ScreenOff()
+    {
+        WritePackedCommand(0, 0, 0, 0, CmdScreenOff);
+    }
+
+    public void ScreenOn()
+    {
+        WritePackedCommand(0, 0, 0, 0, CmdScreenOn);
+    }
+
+    /// <summary>
+    /// Set brightness. 0%=brightest, 100%=darkest (inverted scale).
+    /// </summary>
+    public void SetBrightness(int percent)
+    {
+        percent = Math.Clamp(percent, 0, 100);
+        int levelAbsolute = 255 - (int)Math.Round(percent / 100.0 * 255);
+        WritePackedCommand(levelAbsolute, 0, 0, 0, CmdSetBrightness);
+    }
+
+    public void SetOrientation(LcdOrientation orientation, int width, int height)
+    {
+        byte[] packet = new byte[16];
+        // First 6 bytes: packed command (all-zero coords, cmd=121)
+        byte[] cmd = PackCommand(0, 0, 0, 0, CmdSetOrientation);
+        Buffer.BlockCopy(cmd, 0, packet, 0, 6);
+        // byte[6] = orientation_code + 100
+        packet[6] = (byte)((int)orientation + 100);
+        // byte[7:9] = width (big-endian uint16)
+        packet[7] = (byte)(width >> 8);
+        packet[8] = (byte)(width & 0xFF);
+        // byte[9:11] = height (big-endian uint16)
+        packet[9] = (byte)(height >> 8);
+        packet[10] = (byte)(height & 0xFF);
+        // Remaining bytes zero
+        WriteRaw(packet);
+    }
+
+    /// <summary>
+    /// Display an RGB565LE bitmap region on the panel.
+    /// Supports partial updates — only sends the changed rectangle.
+    /// </summary>
+    public void DisplayBitmap(int x, int y, int w, int h, ReadOnlySpan<byte> rgb565LeData)
+    {
+        if (_port == null || !_port.IsOpen) return;
+        if (w <= 0 || h <= 0) return;
+
+        int ex = x + w - 1;
+        int ey = y + h - 1;
+
+        byte[] cmd = PackCommand(x, y, ex, ey, CmdDisplayBitmap);
+        WriteRaw(cmd);
+
+        // Stream pixel data in chunks of width_px * 8 bytes (2560 for full width)
+        int chunkSize = w * 8; // 8 bytes = 4 pixels in RGB565LE
+        chunkSize = Math.Max(chunkSize, 256); // Minimum reasonable chunk
+        chunkSize = Math.Min(chunkSize, 4096); // Don't exceed buffer
+
+        int offset = 0;
+        int totalBytes = w * h * 2;
+        while (offset < totalBytes)
+        {
+            int toWrite = Math.Min(chunkSize, totalBytes - offset);
+            var slice = rgb565LeData.Slice(offset, toWrite);
+            WriteRaw(slice.ToArray());
+            _port?.BaseStream.Flush();
+            offset += toWrite;
+        }
+    }
+
+    /// <summary>
+    /// Convert a 24-bit RGB image (BGRA or RGBA) to RGB565LE byte array.
+    /// Input: 4 bytes per pixel (SkiaSharp default is BGRA).
+    /// Output: 2 bytes per pixel, little-endian RGB565.
+    /// </summary>
+    public static byte[] ConvertToRgb565Le(ReadOnlySpan<byte> bgraPixels, int width, int height)
+    {
+        int pixelCount = width * height;
+        byte[] output = new byte[pixelCount * 2];
+
+        for (int i = 0; i < pixelCount; i++)
+        {
+            int src = i * 4;
+            byte b = bgraPixels[src];
+            byte g = bgraPixels[src + 1];
+            byte r = bgraPixels[src + 2];
+
+            // RGB565: RRRRRGGG GGGBBBBB
+            ushort rgb565 = (ushort)(
+                ((r & 0xF8) << 8) |
+                ((g & 0xFC) << 3) |
+                (b >> 3));
+
+            // Little-endian byte order
+            output[i * 2] = (byte)(rgb565 & 0xFF);
+            output[i * 2 + 1] = (byte)(rgb565 >> 8);
+        }
+
+        return output;
+    }
+
+    // ------------------------------------------------------------------
+    // Low-level helpers
+    // ------------------------------------------------------------------
+
+    private static byte[] PackCommand(int x, int y, int ex, int ey, byte cmd)
+    {
+        byte[] bytes = new byte[6];
+        bytes[0] = (byte)((x >> 2) & 0xFF);
+        bytes[1] = (byte)((((x & 3) << 6) + (y >> 4)) & 0xFF);
+        bytes[2] = (byte)((((y & 15) << 4) + (ex >> 6)) & 0xFF);
+        bytes[3] = (byte)((((ex & 63) << 2) + (ey >> 8)) & 0xFF);
+        bytes[4] = (byte)(ey & 0xFF);
+        bytes[5] = cmd;
+        return bytes;
+    }
+
+    private void WriteRaw(byte[] data)
+    {
+        if (_port == null || !_port.IsOpen) return;
+        lock (_lock)
+        {
+            try
+            {
+                _port.Write(data, 0, data.Length);
+            }
+            catch (IOException ex)
+            {
+                Console.WriteLine($"[LCD] Write failed ({ex.Message}) — will reconnect.");
+                Disconnect();
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        if (!_disposed)
+        {
+            Disconnect();
+            _disposed = true;
+        }
+    }
+}
+
+public enum LcdOrientation
+{
+    Portrait = 0,
+    Landscape = 1,
+    ReversePortrait = 2,
+    ReverseLandscape = 3
+}

@@ -1,0 +1,33 @@
+{
+  "LcdPanel": {
+    "BrightnessPercent": 65,
+    "ComPort": ""
+  },
+  "Crypto": {
+    "Enabled": true,
+    "RefreshMinutes": 10
+  },
+  "BeatMyLanding": {
+    "Enabled": true,
+    "BaseUrl": "http://localhost:4001",
+    "AdminSecret": "",
+    "RefreshSeconds": 30
+  },
+  "Discord": {
+    "Enabled": true,
+    "BotToken": "",
+    "GuildId": "",
+    "RefreshSeconds": 60
+  },
+  "YouTube": {
+    "Enabled": true,
+    "ApiKey": "",
+    "ChannelId": "",
+    "RefreshMinutes": 60
+  },
+  "TikTok": {
+    "Enabled": true,
+    "Usernames": [""],
+    "RefreshMinutes": 60
+  }
+}

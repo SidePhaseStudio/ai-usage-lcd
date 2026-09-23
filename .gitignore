@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+publish/
+publish-staging/
+artifacts/
+*.exe
+*.pdb
+*.lnk
+*.user
+*.log
