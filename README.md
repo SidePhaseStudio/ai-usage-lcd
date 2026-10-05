@@ -136,7 +136,7 @@ Kimi usage comes from the Kimi Code platform's `https://api.kimi.com/coding/v1/u
 
 No separate sign-in step is needed when the Kimi desktop app is installed and signed in: the dashboard discovers the `sk-kimi-...` coding key that app auto-provisions at `%APPDATA%\kimi-desktop\daimon-share\config.toml`. That key shares the same Kimi membership quota as the desktop app, the CLI and third-party tools. Alternatively set a `KIMI_API_KEY` / `KIMI_CODING_API_KEY` environment variable or the `KimiApiKey` setting. Only a SHA-256 fingerprint of the resolved key is cached locally, never the key itself.
 
-The card shows the rolling 5-hour window plus the weekly quota on legacy plans, or the monthly code quota on newer plans that removed the weekly limit. If no key is found, the Kimi card shows a sign-in notice and no request is made.
+The card shows the rolling 5-hour window plus the weekly quota on legacy plans, or the account-level monthly total on newer plans that removed the weekly limit (the same pool Kimi desktop and web usage draw from; a code-only pool is used as fallback when the total is not reported). If no key is found, the Kimi card shows a sign-in notice and no request is made.
 
 ## App controls and system tray
 

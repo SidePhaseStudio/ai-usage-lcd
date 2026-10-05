@@ -82,13 +82,17 @@ public static class UsageParser
         if (root.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object &&
             TryRatio(usage, "used", "limit", out double weekly))
             windows.Add(new("Weekly", weekly, IsoTime(usage, "resetTime")));
-        // Newer API: 0..1 used_ratio objects under "usages"; monthly code quota replaces the weekly one.
+        // Newer API: 0..1 used_ratio objects under "usages". Desktop/app usage counts against
+        // the account-level monthly total; the code-only pool is a fallback for accounts that
+        // report it alone.
         if (root.TryGetProperty("usages", out var usages) && usages.ValueKind == JsonValueKind.Object)
         {
             if (windows.Count == 0 && usages.TryGetProperty("limit_5h", out var five) && TryRatio(five, "used_ratio", out double fiveHour))
                 windows.Add(new("5-hour", fiveHour, IsoTime(five, "reset_time")));
-            if (usages.TryGetProperty("limit_month_code", out var month) && TryRatio(month, "used_ratio", out double monthly))
-                windows.Add(new("Monthly", monthly, IsoTime(month, "reset_time")));
+            if (usages.TryGetProperty("limit_month_total", out var total) && TryRatio(total, "used_ratio", out double monthly))
+                windows.Add(new("Monthly", monthly, IsoTime(total, "reset_time")));
+            else if (usages.TryGetProperty("limit_month_code", out var month) && TryRatio(month, "used_ratio", out double codeMonthly))
+                windows.Add(new("Monthly", codeMonthly, IsoTime(month, "reset_time")));
         }
         if (windows.Count == 0) throw new InvalidDataException("Kimi did not return any usage windows.");
         string plan = root.TryGetProperty("user", out var user) && user.ValueKind == JsonValueKind.Object &&

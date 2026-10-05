@@ -399,11 +399,13 @@ internal static class SelfTests
             }
             using (var burst = JsonDocument.Parse("""{"limits":[{"window":{"duration":300,"timeUnit":"TIME_UNIT_MINUTE"},"detail":{"used":"600","limit":"500","resetTime":"2026-08-29T02:00:00+08:00"}}]}"""))
                 check(UsageParser.Kimi(burst.RootElement, now).Windows[0].UsedPercent == 100, "Bursts past a soft limit clamp to a full bar instead of vanishing");
-            using (var newShape = JsonDocument.Parse("""{"limits":[{"window":{"duration":300,"timeUnit":"TIME_UNIT_MINUTE"},"detail":{"limit":"100","remaining":"30","resetTime":"2026-08-29T02:00:00+08:00"}}],"usages":{"limit_5h":{"used_ratio":0.7,"reset_time":"2026-08-29T02:00:00+08:00"},"limit_month_code":{"used_ratio":0.2243,"reset_time":"2026-11-05T00:00:00Z"}}}"""))
+            using (var codeOnly = JsonDocument.Parse("""{"usages":{"limit_month_code":{"used_ratio":0.4,"reset_time":"2026-11-05T00:00:00Z"}}}"""))
+                check(UsageParser.Kimi(codeOnly.RootElement, now).Windows is [{ Label: "Monthly", UsedPercent: 40 }], "Code-only accounts fall back to the code monthly pool");
+            using (var newShape = JsonDocument.Parse("""{"limits":[{"window":{"duration":300,"timeUnit":"TIME_UNIT_MINUTE"},"detail":{"limit":"100","remaining":"30","resetTime":"2026-08-29T02:00:00+08:00"}}],"usages":{"limit_5h":{"used_ratio":0.7,"reset_time":"2026-08-29T02:00:00+08:00"},"limit_month_total":{"used_ratio":0.2536,"reset_time":"2026-11-05T00:00:00Z"},"limit_month_code":{"used_ratio":0.9,"reset_time":"2026-11-05T00:00:00Z"}}}"""))
             {
                 var newPlanParsed = UsageParser.Kimi(newShape.RootElement, now);
                 check(newPlanParsed.Windows is [{ Label: "5-hour" }, { Label: "Monthly" }] && Math.Abs(newPlanParsed.Windows[0].UsedPercent - 70) < 0.001 &&
-                    Math.Abs(newPlanParsed.Windows[1].UsedPercent - 22.43) < 0.01, "Current-shape response reads remaining counts and monthly ratio quotas");
+                    Math.Abs(newPlanParsed.Windows[1].UsedPercent - 25.36) < 0.01, "Current-shape response reads remaining counts and the account-level monthly total");
             }
             using (var invalid = JsonDocument.Parse("""{"limits":[{"detail":{"used":"-5","limit":"500"}}]}"""))
             {
