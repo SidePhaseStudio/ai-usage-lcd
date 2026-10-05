@@ -8,7 +8,7 @@ public sealed class MainForm : Form
     private readonly MonitorService monitor;
     private readonly PanelWorker panel;
     private readonly PictureBox preview = new() { Name = "LcdPreview", Size = new(480, 480), Location = new(24, 66), SizeMode = PictureBoxSizeMode.Zoom };
-    private readonly Label codexStatus, claudeStatus, lcdStatus;
+    private readonly Label codexStatus, claudeStatus, kimiStatus, lcdStatus;
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 1000 };
     private readonly NotifyIcon tray;
     private readonly Icon appIcon = AppAppearance.LoadIcon(32);
@@ -57,9 +57,10 @@ public sealed class MainForm : Form
             UpdateHint(); RefreshView(); panel.RequestRepaint();
         };
         AddLabel("YOUR SUBSCRIPTIONS", 376, 64, 460, 25, 11, true);
-        codexStatus = AddLabel("Codex · connecting...", 376, 99, 465, 94, 10);
-        claudeStatus = AddLabel("Claude · connecting...", 376, 199, 465, 94, 10);
-        lcdStatus = AddLabel("Looking for LCD...", 376, 303, 460, 46, 10);
+        codexStatus = AddLabel("Codex · connecting...", 376, 92, 465, 62, 10);
+        claudeStatus = AddLabel("Claude · connecting...", 376, 158, 465, 62, 10);
+        kimiStatus = AddLabel("Kimi · connecting...", 376, 224, 465, 62, 10);
+        lcdStatus = AddLabel("Looking for LCD...", 376, 292, 460, 30, 10);
         var brightnessLabel = AddLabel("Brightness N/A", 376, 356, 114, 24, 10);
         var brightness = new NumericUpDown { Location = new(490, 354), Width = 70, Minimum = 0, Maximum = 100, Value = settings.BrightnessPercent };
         Controls.Add(brightness);
@@ -222,9 +223,9 @@ public sealed class MainForm : Form
     {
         var data = monitor.Snapshot;
         var old = preview.Image;
-        preview.Image = DashboardRenderer.Render(data.Codex, data.Claude, DateTimeOffset.Now, settings.RefreshSeconds, settings.Orientation);
+        preview.Image = DashboardRenderer.Render(data.Codex, data.Claude, data.Kimi, DateTimeOffset.Now, settings.RefreshSeconds, settings.Orientation);
         old?.Dispose();
-        codexStatus.Text = Describe(data.Codex); claudeStatus.Text = Describe(data.Claude);
+        codexStatus.Text = Describe(data.Codex); claudeStatus.Text = Describe(data.Claude); kimiStatus.Text = Describe(data.Kimi);
         lcdStatus.Text = panel.Status;
     }
     private string Describe(UsageSnapshot snapshot)

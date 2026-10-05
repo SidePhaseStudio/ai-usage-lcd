@@ -11,6 +11,7 @@ public sealed class AppSettings
     public string CodexExecutable { get; set; } = "";
     public string ClaudeStatusLinePath { get; set; } = "";
     public string ClaudeSource { get; set; } = "Subscription";
+    public string KimiApiKey { get; set; } = "";
     public static string DataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CraigyBabyJ", "AiUsageLcd");
     public static string SettingsPath => Path.Combine(DataDirectory, "settings.json");
     public static AppSettings Load()
@@ -26,7 +27,7 @@ public sealed class AppSettings
         BrightnessPercent = Math.Clamp(BrightnessPercent, 0, 100);
         RefreshSeconds = Math.Clamp(RefreshSeconds, 60, 3600);
         Orientation = string.Equals(Orientation, "Portrait", StringComparison.OrdinalIgnoreCase) ? "Portrait" : "Landscape";
-        ComPort ??= ""; CodexExecutable ??= ""; ClaudeStatusLinePath ??= "";
+        ComPort ??= ""; CodexExecutable ??= ""; ClaudeStatusLinePath ??= ""; KimiApiKey ??= "";
         ClaudeSource = string.Equals(ClaudeSource, "StatusLine", StringComparison.OrdinalIgnoreCase) ? "StatusLine" : "Subscription";
         ComPort = ComPort.Trim().ToUpperInvariant();
         if (ComPort.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(ComPort, @"^COM\d+$")) throw new InvalidDataException("COM port must be blank (automatic) or COM followed by a number.");
@@ -49,25 +50,26 @@ public sealed class MonitorService : IDisposable
     private readonly CancellationTokenSource stop = new();
     private readonly SemaphoreSlim refreshLock = new(1, 1);
     private readonly SemaphoreSlim wake = new(0, 1);
-    private readonly IUsageReader codexReader, claudeReader;
-    private UsageSnapshot codex = UsageSnapshot.Waiting("Codex"), claude = UsageSnapshot.Waiting("Claude");
+    private readonly IUsageReader codexReader, claudeReader, kimiReader;
+    private UsageSnapshot codex = UsageSnapshot.Waiting("Codex"), claude = UsageSnapshot.Waiting("Claude"), kimi = UsageSnapshot.Waiting("Kimi");
     private Task? polling;
     public MonitorService(AppSettings settings)
     {
         this.settings = settings;
         codexReader = new CodexReader(settings);
         claudeReader = settings.ClaudeSource == "StatusLine" ? new ClaudeStatusLineReader(settings) : new ClaudeSubscriptionReader(settings);
+        kimiReader = new KimiUsageReader(settings);
     }
-    public (UsageSnapshot Codex, UsageSnapshot Claude) Snapshot { get { lock (gate) return (codex, claude); } }
+    public (UsageSnapshot Codex, UsageSnapshot Claude, UsageSnapshot Kimi) Snapshot { get { lock (gate) return (codex, claude, kimi); } }
     public void Start() => polling = Task.Run(PollAsync);
     public void RequestRefresh() { if (wake.CurrentCount == 0) try { wake.Release(); } catch (SemaphoreFullException) { } }
     public async Task RefreshAsync(CancellationToken ct)
     {
         await refreshLock.WaitAsync(ct);
-        try { await Task.WhenAll(UpdateAsync(codexReader, true, ct), UpdateAsync(claudeReader, false, ct)); }
+        try { await Task.WhenAll(UpdateAsync(codexReader, 0, ct), UpdateAsync(claudeReader, 1, ct), UpdateAsync(kimiReader, 2, ct)); }
         finally { refreshLock.Release(); }
     }
-    private async Task UpdateAsync(IUsageReader reader, bool isCodex, CancellationToken ct)
+    private async Task UpdateAsync(IUsageReader reader, int slot, CancellationToken ct)
     {
         UsageSnapshot result;
         try { result = await reader.ReadAsync(ct); }
@@ -85,9 +87,9 @@ public sealed class MonitorService : IDisposable
             };
             var kind = ex is UsageReadException typed ? typed.Kind : UsageFailureKind.Unavailable;
             var retryAt = ex is UsageReadException retry ? retry.RetryAt : null;
-            lock (gate) result = (isCodex ? codex : claude).Fail(message, kind, retryAt);
+            lock (gate) result = (slot switch { 0 => codex, 1 => claude, _ => kimi }).Fail(message, kind, retryAt);
         }
-        lock (gate) { if (isCodex) codex = result; else claude = result; }
+        lock (gate) { if (slot == 0) codex = result; else if (slot == 1) claude = result; else kimi = result; }
     }
     private async Task PollAsync()
     {
@@ -148,7 +150,7 @@ public sealed class PanelWorker : IDisposable
                     if (brightness != settings.BrightnessPercent) { lcd.SetBrightness(settings.BrightnessPercent); brightness = settings.BrightnessPercent; }
                     var data = monitor.Snapshot;
                     string orientation = settings.Orientation;
-                    using var bitmap = DashboardRenderer.Render(data.Codex, data.Claude, DateTimeOffset.Now, settings.RefreshSeconds, orientation);
+                    using var bitmap = DashboardRenderer.Render(data.Codex, data.Claude, data.Kimi, DateTimeOffset.Now, settings.RefreshSeconds, orientation);
                     byte[] frame = DashboardRenderer.ToPanelRgb565(bitmap);
                     if (orientation != activeOrientation) previous = null;
                     foreach (var band in FrameDiff.ChangedBands(previous, frame))

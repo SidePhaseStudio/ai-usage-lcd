@@ -45,7 +45,7 @@ internal static class Program
         await monitor.RefreshAsync(CancellationToken.None);
         var data = monitor.Snapshot;
         string orientation = landscape ? "Landscape" : "Portrait";
-        using var frame = DashboardRenderer.Render(data.Codex, data.Claude, DateTimeOffset.Now, settings.RefreshSeconds, orientation);
+        using var frame = DashboardRenderer.Render(data.Codex, data.Claude, data.Kimi, DateTimeOffset.Now, settings.RefreshSeconds, orientation);
         frame.Save(landscape ? "artifacts/landscape-preview.png" : "artifacts/live-preview.png");
         string lcdStatus = "Not requested";
         if (sendLcd)
@@ -56,7 +56,7 @@ internal static class Program
             lcd.DisplayBitmap(0, 0, 320, 480, DashboardRenderer.ToPanelRgb565(frame));
             lcdStatus = $"{lcd.PortName}: {lcd.HelloStatus}; 307200 RGB565 {(lcd.Protocol == PanelProtocol.Legacy ? "big-endian" : "little-endian")} bytes written";
         }
-        File.WriteAllText(landscape ? "artifacts/landscape-diagnostics.json" : "artifacts/diagnostics.json", JsonSerializer.Serialize(new { CapturedAt = DateTimeOffset.Now, Orientation = orientation, Codex = data.Codex, Claude = data.Claude, Lcd = lcdStatus }, new JsonSerializerOptions { WriteIndented = true }));
-        return data.Codex.IsError || data.Claude.IsError ? 2 : 0;
+        File.WriteAllText(landscape ? "artifacts/landscape-diagnostics.json" : "artifacts/diagnostics.json", JsonSerializer.Serialize(new { CapturedAt = DateTimeOffset.Now, Orientation = orientation, Codex = data.Codex, Claude = data.Claude, Kimi = data.Kimi, Lcd = lcdStatus }, new JsonSerializerOptions { WriteIndented = true }));
+        return data.Codex.IsError || data.Claude.IsError || data.Kimi.IsError ? 2 : 0;
     }
 }

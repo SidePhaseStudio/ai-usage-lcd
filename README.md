@@ -2,7 +2,7 @@
 
 <img src="LcdPanelApp/Assets/app-icon.png" width="96" height="96" alt="AI Usage LCD icon">
 
-A native Windows 11 app that shows **Codex and Claude subscription usage on a compatible 3.5-inch USB LCD**. It includes an on-screen preview, a system tray menu, saved portrait/landscape layouts, and automatic usage updates.
+A native Windows 11 app that shows **Codex, Claude and Kimi subscription usage on a compatible 3.5-inch USB LCD**. It includes an on-screen preview, a system tray menu, saved portrait/landscape layouts, and automatic usage updates.
 
 This is a usage dashboard, not a chat client. It does not send AI prompts, estimate usage from token counts, purchase credits, or redeem subscription resets.
 
@@ -10,10 +10,10 @@ This is a usage dashboard, not a chat client. It does not send AI prompts, estim
 
 ## Features
 
-- Five-hour and weekly usage percentages when supplied by the account.
+- Five-hour and weekly (or monthly, for newer Kimi plans) usage percentages when supplied by the account.
 - Progress bars, reset countdowns and local reset dates/times.
-- **Landscape by default:** two cards side by side, with extra space before weekly usage.
-- Portrait option with vertically stacked cards.
+- **Landscape by default:** three cards side by side (Codex, Claude, Kimi), each showing its rolling window and weekly/monthly quota.
+- Portrait option with three stacked cards; each card shows its two usage windows side by side.
 - Layout changes save immediately and repaint the LCD without extra usage queries.
 - Two-minute provider refresh by default; display changes are checked every five seconds.
 - Cached Claude readings and persistent rate-limit backoff.
@@ -35,6 +35,7 @@ The percentages mean **subscription allowance consumed**, not money spent, remai
 | Internet | Required to retrieve account usage |
 | Codex | Installed Codex CLI, signed into the relevant ChatGPT account |
 | Claude subscription mode | Installed Claude Code with a saved subscription login for the relevant account; see the integration notice above |
+| Kimi | Kimi desktop app signed in (its auto-provisioned coding key is discovered automatically), a `KIMI_API_KEY`/`KIMI_CODING_API_KEY` environment variable, or `KimiApiKey` in settings |
 | .NET runtime | Included in the published application; a separate runtime installation is not required |
 | Node.js | Needed for the optional status-line helper and development tests; also if installing a CLI through npm |
 
@@ -129,6 +130,14 @@ Claude Code supplies quota fields after an API response in the session. Either w
 
 To revert, close the LCD app, change `ClaudeSource` back to `Subscription`, and remove only this project's `statusLine` entry from Claude's settings. Once no command references it, remove `ai-usage-lcd-statusline.cjs` from that directory. Keep any unrelated settings changes; do not blindly overwrite them with an old backup.
 
+### Kimi
+
+Kimi usage comes from the Kimi Code platform's `https://api.kimi.com/coding/v1/usages` endpoint. Like the Claude subscription endpoint, it is undocumented and may change, reject access or rate-limit requests; the app parses both the current response shape (remaining counts, monthly ratios) and the older weekly shape.
+
+No separate sign-in step is needed when the Kimi desktop app is installed and signed in: the dashboard discovers the `sk-kimi-...` coding key that app auto-provisions at `%APPDATA%\kimi-desktop\daimon-share\config.toml`. That key shares the same Kimi membership quota as the desktop app, the CLI and third-party tools. Alternatively set a `KIMI_API_KEY` / `KIMI_CODING_API_KEY` environment variable or the `KimiApiKey` setting. Only a SHA-256 fingerprint of the resolved key is cached locally, never the key itself.
+
+The card shows the rolling 5-hour window plus the weekly quota on legacy plans, or the monthly code quota on newer plans that removed the weekly limit. If no key is found, the Kimi card shows a sign-in notice and no request is made.
+
 ## App controls and system tray
 
 | Control | Behaviour |
@@ -156,7 +165,7 @@ The title bar uses native Windows 11 colours, preserving normal window controls,
 
 Both providers normally refresh every **120 seconds**. Provider refresh is separate from screen drawing: changed pixels are checked every five seconds, and a layout change wakes the display worker immediately.
 
-Claude subscription reads reserve their next allowed request time before networking. Manual refresh, app restart and diagnostics respect this persisted deadline. Consecutive HTTP 429 responses back off for **5, 10, 20, 40 and then 60 minutes**; a longer provider `Retry-After` is honoured. A successful read resets the escalating failure count.
+Claude subscription and Kimi reads reserve their next allowed request time before networking. Manual refresh, app restart and diagnostics respect this persisted deadline. Consecutive HTTP 429 responses back off for **5, 10, 20, 40 and then 60 minutes**; a longer provider `Retry-After` is honoured. A successful read resets the escalating failure count.
 
 An existing quota reading is retained as stale after a failure. With the default refresh interval, a reading older than six minutes is also stale. Unknown data remains unknown. A reset timestamp passing does not prove that the allowance is zero; the app waits for provider data.
 
@@ -208,11 +217,12 @@ The `appsettings.json` beside the executable supplies defaults only when no user
   "Orientation": "Landscape",
   "CodexExecutable": "",
   "ClaudeStatusLinePath": "",
-  "ClaudeSource": "Subscription"
+  "ClaudeSource": "Subscription",
+  "KimiApiKey": ""
 }
 ```
 
-`CodexExecutable` can specify a native `codex.exe` if discovery fails. The installed npm native binary is preferred over Windows Store aliases and PATH shims. `ClaudeStatusLinePath` optionally selects a different producer's compatible local feed; the supplied helper writes to the default location.
+`CodexExecutable` can specify a native `codex.exe` if discovery fails. The installed npm native binary is preferred over Windows Store aliases and PATH shims. `ClaudeStatusLinePath` optionally selects a different producer's compatible local feed; the supplied helper writes to the default location. `KimiApiKey` optionally overrides the discovered Kimi coding key; leave it blank to use the Kimi desktop app's provisioned key or the environment variables above.
 
 The same local application directory may contain:
 
@@ -220,6 +230,7 @@ The same local application directory may contain:
 | --- | --- |
 | `claude-subscription-cache.json` | Quotas, sample time, polling deadline, failure count and non-secret credential-file metadata |
 | `claude-statusline.json` | Filtered quotas from the optional terminal helper |
+| `kimi-cache.json` | Kimi quotas, sample time, polling deadline, failure count and a SHA-256 fingerprint (never the key itself) |
 | `lcd-status.json` | Process ID, orientation, transmit counters, transport state and heartbeat time |
 | `startup-attempt.json` | Last Windows Startup launch time, executable path, process ID and startup result; no account data |
 | `claude-cooldown.json` | Legacy cooldown metadata from older builds; respected if still active |
@@ -230,7 +241,7 @@ The credential revision uses a path hash, modification time and file size to inv
 
 - Each user supplies their own provider login through the official tools.
 - No credentials belong in this repository or the LCD app's settings.
-- The app does not write tokens to its cache, logs or diagnostics. Claude subscription mode does read an existing token in memory to authenticate its fixed usage request.
+- The app does not write tokens to its cache, logs or diagnostics. Claude subscription mode does read an existing token in memory to authenticate its fixed usage request. The Kimi reader reads its API key only in memory; persisted state stores a SHA-256 fingerprint.
 - Codex authentication stays with its CLI. Raw CLI stderr is discarded rather than logged.
 - The app does not send telemetry, AI prompts, purchases or reset requests.
 - It does not automatically launch browsers; only the explicit usage-page buttons do so. Official CLI login may open a browser as part of authentication.
@@ -247,6 +258,7 @@ The credential revision uses a path hash, modification time and file size to inv
 | Wrong Codex plan | Check the CLI account with `codex login status`; sign into the intended ChatGPT account |
 | Claude asks for sign-in | Choose **Set up / repair Claude** and complete the Claude browser login. Normal access-token expiry is renewed automatically; this message means the refresh token was rejected or absent |
 | Claude says RATE LIMITED | Wait for the retry time; repeated clicks or logins will not bypass the cooldown |
+| Kimi says SIGN-IN REQUIRED | Open the Kimi desktop app and sign in, or set `KimiApiKey` / `KIMI_API_KEY`; the dashboard reuses that same membership quota |
 | WAITING FOR CLAUDE CODE | StatusLine mode is selected; it needs a terminal session, not desktop activity |
 | Numbers are stale | Check the desktop status, connectivity and retry deadline; stale data is not a fresh measurement |
 | Panel not detected | Check its identity in Device Manager, USB data cable and serial driver; unknown panels are deliberately rejected |
@@ -327,7 +339,8 @@ LcdPanelApp/
   UsageSources.cs             Shared models/parsers and Codex app-server reader
   ClaudeSubscriptionReader.cs Claude quota reader, persisted schedule and backoff
   ClaudeStatusLineReader.cs   Optional local terminal-feed reader
-  DashboardRenderer.cs       Portrait/landscape artwork and pixel conversion
+  KimiUsageReader.cs          Kimi membership reader, key discovery, persisted schedule and backoff
+  DashboardRenderer.cs       Portrait/landscape three-card artwork and pixel conversion
   LcdProtocol.cs              Device matching and serial protocols
   Program.cs                  App, test and diagnostic entry points
   SelfTests.cs                Built-in synthetic and native integration checks
@@ -339,7 +352,7 @@ KNOWN-GOOD.md                Local validation history and release checkpoints
 
 ## Limitations and publishing
 
-- The Claude subscription endpoint is undocumented; availability and permission to distribute that integration are not guaranteed.
+- The Claude and Kimi subscription endpoints are undocumented; availability and permission to distribute those integrations are not guaranteed.
 - Optional status-line mode cannot independently track Claude Desktop or web activity.
 - Only the currently selected CLI accounts are monitored; there is no multi-account aggregation.
 - Compatibility is restricted to recognised LCD identities. Physical unplug/replug recovery, every Rev A variant, mixed-monitor DPI movement and the next real sign-in after installing the Startup shortcut have not all been verified.

@@ -49,6 +49,93 @@ public static class UsageParser
         if (windows.Count == 0) throw new InvalidDataException("Claude did not return subscription usage windows.");
         return new("Claude", plan, windows.ToArray(), now, "Claude subscription usage (undocumented endpoint)");
     }
+    public static UsageSnapshot Kimi(JsonElement root, DateTimeOffset now)
+    {
+        var windows = new List<UsageWindow>();
+        // Rolling 5-hour rate window; prefer the entry reported as 300 minutes, else the first limit.
+        // Current API shape reports remaining/limit counts in "limits"; older feeds reported used/limit.
+        if (root.TryGetProperty("limits", out var limits) && limits.ValueKind == JsonValueKind.Array)
+        {
+            JsonElement? chosen = null;
+            foreach (JsonElement candidate in limits.EnumerateArray())
+            {
+                if (candidate.ValueKind != JsonValueKind.Object) continue;
+                if (candidate.TryGetProperty("window", out var window) &&
+                    window.TryGetProperty("duration", out var duration) && duration.TryGetInt32(out int minutes) && minutes == 300 &&
+                    window.TryGetProperty("timeUnit", out var unit) && unit.ValueKind == JsonValueKind.String && unit.GetString() == "TIME_UNIT_MINUTE")
+                { chosen = candidate; break; }
+                chosen ??= candidate;
+            }
+            if (chosen is { } rateWindow && rateWindow.TryGetProperty("detail", out var detail))
+            {
+                if (TryRatio(detail, "used", "limit", out double used))
+                    windows.Add(new("5-hour", used, IsoTime(detail, "resetTime")));
+                else if (TryCount(detail, "limit", out long limit) && TryCount(detail, "remaining", out long remaining) && limit > 0)
+                {
+                    double percent = (limit - remaining) / (double)limit * 100;
+                    if (double.IsFinite(percent) && percent >= 0)
+                        windows.Add(new("5-hour", Math.Clamp(percent, 0, 100), IsoTime(detail, "resetTime")));
+                }
+            }
+        }
+        // Older API / legacy plans: weekly strings under "usage".
+        if (root.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object &&
+            TryRatio(usage, "used", "limit", out double weekly))
+            windows.Add(new("Weekly", weekly, IsoTime(usage, "resetTime")));
+        // Newer API: 0..1 used_ratio objects under "usages"; monthly code quota replaces the weekly one.
+        if (root.TryGetProperty("usages", out var usages) && usages.ValueKind == JsonValueKind.Object)
+        {
+            if (windows.Count == 0 && usages.TryGetProperty("limit_5h", out var five) && TryRatio(five, "used_ratio", out double fiveHour))
+                windows.Add(new("5-hour", fiveHour, IsoTime(five, "reset_time")));
+            if (usages.TryGetProperty("limit_month_code", out var month) && TryRatio(month, "used_ratio", out double monthly))
+                windows.Add(new("Monthly", monthly, IsoTime(month, "reset_time")));
+        }
+        if (windows.Count == 0) throw new InvalidDataException("Kimi did not return any usage windows.");
+        string plan = root.TryGetProperty("user", out var user) && user.ValueKind == JsonValueKind.Object &&
+            user.TryGetProperty("membership", out var membership) && membership.TryGetProperty("level", out var level) &&
+            level.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(level.GetString())
+            ? level.GetString()!.Trim() : "Subscription";
+        return new("Kimi", plan, windows.ToArray(), now, "Kimi membership usage (undocumented endpoint)");
+    }
+    // Kimi returns 0..1 used_ratio fractions (as numbers or strings); values above 1 are
+    // bursts past a soft limit and are clamped instead of discarding the reading.
+    private static bool TryRatio(JsonElement element, string name, out double percent)
+    {
+        percent = 0;
+        if (!element.TryGetProperty(name, out var value)) return false;
+        double fraction;
+        if (value.ValueKind == JsonValueKind.Number) { if (!value.TryGetDouble(out fraction)) return false; }
+        else if (value.ValueKind == JsonValueKind.String) { if (!double.TryParse(value.GetString(), out fraction)) return false; }
+        else return false;
+        if (!double.IsFinite(fraction) || fraction < 0) return false;
+        percent = Math.Clamp(fraction * 100, 0, 100);
+        return true;
+    }
+    // Kimi returns counts as strings and allows bursting past a soft limit;
+    // ratios above 100% are clamped instead of discarding the whole reading.
+    private static bool TryRatio(JsonElement element, string usedName, string limitName, out double percent)
+    {
+        percent = 0;
+        if (!TryCount(element, usedName, out long used) || !TryCount(element, limitName, out long limit) || limit <= 0) return false;
+        percent = used / (double)limit * 100;
+        if (!double.IsFinite(percent) || percent < 0) return false;
+        percent = Math.Clamp(percent, 0, 100);
+        return true;
+    }
+    private static bool TryCount(JsonElement element, string name, out long count)
+    {
+        count = 0;
+        if (!element.TryGetProperty(name, out var value)) return false;
+        if (value.ValueKind == JsonValueKind.Number) return value.TryGetInt64(out count);
+        if (value.ValueKind == JsonValueKind.String) return long.TryParse(value.GetString(), out count);
+        return false;
+    }
+    private static DateTimeOffset? IsoTime(JsonElement element, string name)
+    {
+        if (element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String &&
+            DateTimeOffset.TryParse(value.GetString(), out var parsed)) return parsed;
+        return null;
+    }
     private static bool TryPercent(JsonElement element, string name, out double percent)
     {
         percent = 0;

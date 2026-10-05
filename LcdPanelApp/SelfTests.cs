@@ -84,37 +84,39 @@ internal static class SelfTests
         var codexLogin = CodexReader.CreateInteractiveLoginProcess(@"C:\Codex Folder\codex.exe");
         Check(codexLogin.UseShellExecute && codexLogin.Arguments == "/k \"\"C:\\Codex Folder\\codex.exe\" login\"", "Codex repair sign-in passes a correctly quoted official login command without using an API key");
         var claude = new UsageSnapshot("Claude", "Subscription", [new("5-hour", 3, now.AddHours(5)), new("Weekly", 29, now.AddDays(5))], now, "Synthetic status-line fixture");
+        var kimi = new UsageSnapshot("Kimi", "LEVEL_INTERMEDIATE", [new("5-hour", 8, now.AddHours(4).AddMinutes(12)), new("Weekly", 33, now.AddDays(6))], now, "Synthetic kimi fixture");
         var stale = claude.Fail("Offline");
         Check(stale.IsStale(now, 120) && stale.Windows[1].UsedPercent == 29 && stale.UpdatedAt == now, "Failures retain last-known values with stale marker");
         Check(claude.IsStale(now.AddMinutes(7), 120), "Old readings expire even without a reported error");
         Check(DashboardRenderer.ResetText(now.AddMinutes(-1), now).Contains("awaiting"), "Past reset does not fabricate zero usage");
         Directory.CreateDirectory("artifacts");
-        using var frame = DashboardRenderer.Render(codex, claude, now, 120);
+        using var frame = DashboardRenderer.Render(codex, claude, kimi, now, 120);
         Check(DashboardRenderer.ToRgb565(frame).Length == 307200, "Renderer creates exact full-frame payload");
         frame.Save("artifacts/test-preview.png");
-        using var landscape = DashboardRenderer.RenderLandscape(codex, claude, now, 120);
+        using var landscape = DashboardRenderer.RenderLandscape(codex, claude, kimi, now, 120);
         Check(landscape.Width == 480 && landscape.Height == 320, "Landscape layout is a native 480x320 frame");
         landscape.Save("artifacts/test-landscape.png");
-        using var staleLandscape = DashboardRenderer.RenderLandscape(codex.Fail("Offline"), claude.Fail("Offline"), now, 120);
+        using var staleLandscape = DashboardRenderer.RenderLandscape(codex.Fail("Offline"), claude.Fail("Offline"), kimi.Fail("Offline"), now, 120);
         staleLandscape.Save("artifacts/test-landscape-stale.png");
         landscape.RotateFlip(RotateFlipType.Rotate270FlipNone);
         Check(landscape.Width == 320 && landscape.Height == 480 && DashboardRenderer.ToRgb565(landscape).Length == 307200, "Landscape rotates to exact legacy wire dimensions without orientation commands");
-        TestOrientation(Check, Throws<IOException>, codex, claude, now);
+        TestOrientation(Check, Throws<IOException>, codex, claude, kimi, now);
         var crowded = codex with { Windows = [new("5-hour", 99.9, now.AddHours(23).AddMinutes(59)), new("Weekly", 100, now.AddDays(6).AddHours(23))] };
-        using var crowdedFrame = DashboardRenderer.Render(crowded, claude, now, 120);
+        using var crowdedFrame = DashboardRenderer.Render(crowded, claude, kimi, now, 120);
         crowdedFrame.Save("artifacts/test-large-text.png");
         using (var measure = Graphics.FromImage(crowdedFrame))
         using (var percentFont = new Font("Segoe UI", 22, FontStyle.Bold, GraphicsUnit.Pixel))
-        using (var resetFont = new Font("Segoe UI", 20, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (var resetFont = new Font("Segoe UI", 13, FontStyle.Regular, GraphicsUnit.Pixel))
         {
-            Check(measure.MeasureString("99.9% used", percentFont).Width <= 130, "Enlarged fractional percentage fits its LCD column");
-            Check(measure.MeasureString("Reset 23h 59m · Wed 23:59", resetFont).Width <= 267, "Enlarged reset text fits the LCD card");
+            Check(measure.MeasureString("99.9%", percentFont).Width <= 136, "Enlarged fractional percentage fits its LCD column");
+            Check(measure.MeasureString("23h 59m · Wed 23:59", resetFont).Width <= 136, "Compact reset text fits the LCD column");
+            Check(measure.MeasureString(DashboardRenderer.CompactReset(now.AddMinutes(90), now), resetFont).Width <= 130, "Landscape compact reset text fits the narrow card");
         }
-        using var errorFrame = DashboardRenderer.Render(codex.Fail("Offline"), UsageSnapshot.Waiting("Claude").Fail("Login required"), now, 120);
+        using var errorFrame = DashboardRenderer.Render(codex.Fail("Offline"), UsageSnapshot.Waiting("Claude").Fail("Login required"), kimi, now, 120);
         errorFrame.Save("artifacts/test-offline.png");
         bool HasNotice(Bitmap bitmap)
         {
-            for (int y = 226; y < 254; y++)
+            for (int y = 152; y < 178; y++)
                 for (int x = 26; x < 292; x++)
                     if (bitmap.GetPixel(x, y).ToArgb() != DashboardRenderer.Card.ToArgb()) return true;
             return false;
@@ -127,7 +129,7 @@ internal static class SelfTests
         Check(DashboardRenderer.UnavailableHeading(UsageSnapshot.Waiting("Claude").Fail("Unauthorized", UsageFailureKind.Authentication)) == "SIGN-IN REQUIRED", "Only authentication failures request sign-in");
         var knownLimited = claude.Fail("Throttled", UsageFailureKind.RateLimited, now.AddMinutes(5));
         Check(knownLimited.IsStale(now, 120) && knownLimited.Windows[0].UsedPercent == 3 && knownLimited.RetryAt == now.AddMinutes(5), "Throttling retains known usage with stale and retry metadata");
-        using var limitedFrame = DashboardRenderer.Render(codex, limited, now, 120);
+        using var limitedFrame = DashboardRenderer.Render(codex, limited, kimi, now, 120);
         limitedFrame.Save("artifacts/test-rate-limited.png");
         Check(StartupRegistration.ShortcutPath.EndsWith(StartupRegistration.ShortcutFileName) && StartupRegistration.StartupArguments == "--tray --startup", "Windows Startup shortcut uses the tray and observable startup arguments");
         Check(MainForm.ShouldHideOnClose(CloseReason.UserClosing, false) && !MainForm.ShouldHideOnClose(CloseReason.WindowsShutDown, false) && !MainForm.ShouldHideOnClose(CloseReason.UserClosing, true), "Window X hides to tray while tray Exit and Windows shutdown still terminate cleanly");
@@ -152,10 +154,11 @@ internal static class SelfTests
         File.Delete(credentialFixture);
         TestClaudeFeed(Check, now);
         TestClaudeSubscription(Check, now);
+        TestKimi(Check, now);
         File.WriteAllLines("artifacts/self-tests.txt", passed.Append($"{passed.Count} tests passed."));
         return 0;
     }
-    private static void TestOrientation(Action<bool, string> check, Action<Action, string> throws, UsageSnapshot codex, UsageSnapshot claude, DateTimeOffset now)
+    private static void TestOrientation(Action<bool, string> check, Action<Action, string> throws, UsageSnapshot codex, UsageSnapshot claude, UsageSnapshot kimi, DateTimeOffset now)
     {
         var originalContext = SynchronizationContext.Current;
         string path = Path.GetFullPath(Path.Combine("artifacts", $"orientation-test-{Guid.NewGuid():N}.json"));
@@ -168,12 +171,12 @@ internal static class SelfTests
             check(loaded.Orientation == "Portrait", "Portrait choice normalizes and survives saved settings reload");
             settings.Orientation = "invalid"; settings.Normalize();
             check(settings.Orientation == "Landscape", "Invalid orientation falls back to landscape");
-            using var view = DashboardRenderer.Render(codex, claude, now, 120, "Landscape");
+            using var view = DashboardRenderer.Render(codex, claude, kimi, now, 120, "Landscape");
             byte[] wire = DashboardRenderer.ToPanelRgb565(view);
             check(view.Size == new Size(480, 320) && wire.Length == 307200, "Wire conversion preserves upright landscape preview and payload size");
             using var manual = (Bitmap)view.Clone(); manual.RotateFlip(RotateFlipType.Rotate270FlipNone);
             check(wire.SequenceEqual(DashboardRenderer.ToRgb565(manual)), "Shared live LCD conversion matches the approved clockwise screen orientation");
-            using var portrait = DashboardRenderer.Render(codex, claude, now, 120, "Portrait");
+            using var portrait = DashboardRenderer.Render(codex, claude, kimi, now, 120, "Portrait");
             check(DashboardRenderer.ToPanelRgb565(portrait).SequenceEqual(DashboardRenderer.ToRgb565(portrait)), "Portrait wire conversion remains unchanged");
             bool failSave = false;
             using var form = new MainForm(settings, () => { if (failSave) throw new IOException("Synthetic save failure"); settings.SaveTo(path); }, startServices: false);
@@ -233,7 +236,7 @@ internal static class SelfTests
         {
             check(Read().Failure == UsageFailureKind.WaitingForActivity, "Missing Claude feed waits for activity without requesting login");
             check(DashboardRenderer.UnavailableHeading(Read()) == "WAITING FOR CLAUDE CODE", "LCD waiting state names the required local source");
-            using (var frame = DashboardRenderer.Render(UsageSnapshot.Waiting("Codex"), Read(), now, 120)) frame.Save("artifacts/test-waiting-feed.png");
+            using (var frame = DashboardRenderer.Render(UsageSnapshot.Waiting("Codex"), Read(), UsageSnapshot.Waiting("Kimi"), now, 120)) frame.Save("artifacts/test-waiting-feed.png");
             Save(feed);
             var first = Read();
             check(!first.IsError && first.Windows[0].UsedPercent == 23.5 && first.Windows[1].ResetsAt == now.AddDays(7), "Read fractional documented quotas and Unix-converted reset times");
@@ -346,6 +349,67 @@ internal static class SelfTests
             try { UsageParser.Claude(invalid.RootElement, "pro", now); throw new Exception("Invalid quota accepted"); }
             catch (InvalidDataException) { check(true, "Invalid subscription percentages never become fabricated zeroes"); }
             check(settings.ClaudeSource == "Subscription" && settings.RefreshSeconds == 120, "Desktop cadence stays at 120 seconds while Claude subscription polling is capped at five minutes");
+        }
+        finally { File.Delete(path); File.Delete(path + ".lock"); File.Delete(path + ".tmp"); }
+    }
+    private static void TestKimi(Action<bool, string> check, DateTimeOffset now)
+    {
+        string path = Path.GetFullPath(Path.Combine("artifacts", $"kimi-test-{Guid.NewGuid():N}.json"));
+        DateTimeOffset clock = now;
+        string revision = "key-a";
+        int calls = 0;
+        Exception? failure = null;
+        var settings = new AppSettings();
+        Task<UsageSnapshot> Fetch(CancellationToken ct)
+        {
+            calls++;
+            if (failure != null) throw failure;
+            return Task.FromResult(new UsageSnapshot("Kimi", "LEVEL_INTERMEDIATE", [new("5-hour", 8, clock.AddHours(4)), new("Weekly", 33, clock.AddDays(6))], clock, "Synthetic kimi"));
+        }
+        KimiUsageReader Reader() => new(settings, path, Fetch, () => revision, () => clock);
+        UsageSnapshot Read() => Reader().ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+        try
+        {
+            var result = Read();
+            check(calls == 1 && result.Plan == "LEVEL_INTERMEDIATE" && result.Windows.Length == 2, "Kimi reader fetches membership quotas without terminal activity");
+            clock = now.AddSeconds(299); Read();
+            check(calls == 1, "Kimi manual refresh and restart cannot bypass the five-minute cadence");
+            clock = now.AddSeconds(300); result = Read();
+            check(calls == 2 && result.UpdatedAt == clock, "Kimi becomes eligible exactly after five minutes");
+            failure = new UsageReadException("Synthetic 429", UsageFailureKind.RateLimited, clock);
+            clock = clock.AddSeconds(300); result = Read();
+            check(calls == 3 && result.Failure == UsageFailureKind.RateLimited && result.RetryAt == clock.AddMinutes(5), "Kimi 429 backs off five minutes and keeps the last reading");
+            check(result.IsStale(clock, 120) && result.Windows[0].UsedPercent == 8, "Rate-limited Kimi reading is stale, not zeroed");
+            clock = result.RetryAt!.Value; failure = null; result = Read();
+            check(calls == 4 && !result.IsError, "Kimi recovers after the cooldown");
+            revision = "key-b";
+            int before = calls; result = Read();
+            check(result.Windows.Length == 0 && calls == before, "Changed Kimi key hides old quotas without an extra request");
+            using (var doc = JsonDocument.Parse("""{"usage":{"used":"330","limit":"1000","resetTime":"2026-09-02T12:00:00+08:00"},"limits":[{"window":{"duration":300,"timeUnit":"TIME_UNIT_MINUTE"},"detail":{"used":"42","limit":"500","resetTime":"2026-08-29T02:00:00+08:00"}}],"user":{"membership":{"level":"LEVEL_INTERMEDIATE"}}}"""))
+            {
+                var parsed = UsageParser.Kimi(doc.RootElement, now);
+                check(parsed.Provider == "Kimi" && parsed.Windows[0].Label == "5-hour" && Math.Abs(parsed.Windows[0].UsedPercent - 8.4) < 0.001 &&
+                    parsed.Windows[1].Label == "Weekly" && parsed.Windows[1].UsedPercent == 33 && parsed.Windows[0].ResetsAt!.Value.Offset == TimeSpan.FromHours(8),
+                    "Kimi parser reads string counts, fractional ratios and offset reset times");
+            }
+            using (var newPlan = JsonDocument.Parse("""{"limits":[{"window":{"duration":300,"timeUnit":"TIME_UNIT_MINUTE"},"detail":{"used":"10","limit":"500","resetTime":"2026-08-29T02:00:00+08:00"}}]}"""))
+            {
+                var fiveHourOnly = UsageParser.Kimi(newPlan.RootElement, now);
+                check(fiveHourOnly.Windows is [{ Label: "5-hour" }] && fiveHourOnly.Plan == "Subscription", "Weekly-free plans show only the rolling window without inventing a tier");
+            }
+            using (var burst = JsonDocument.Parse("""{"limits":[{"window":{"duration":300,"timeUnit":"TIME_UNIT_MINUTE"},"detail":{"used":"600","limit":"500","resetTime":"2026-08-29T02:00:00+08:00"}}]}"""))
+                check(UsageParser.Kimi(burst.RootElement, now).Windows[0].UsedPercent == 100, "Bursts past a soft limit clamp to a full bar instead of vanishing");
+            using (var newShape = JsonDocument.Parse("""{"limits":[{"window":{"duration":300,"timeUnit":"TIME_UNIT_MINUTE"},"detail":{"limit":"100","remaining":"30","resetTime":"2026-08-29T02:00:00+08:00"}}],"usages":{"limit_5h":{"used_ratio":0.7,"reset_time":"2026-08-29T02:00:00+08:00"},"limit_month_code":{"used_ratio":0.2243,"reset_time":"2026-11-05T00:00:00Z"}}}"""))
+            {
+                var newPlanParsed = UsageParser.Kimi(newShape.RootElement, now);
+                check(newPlanParsed.Windows is [{ Label: "5-hour" }, { Label: "Monthly" }] && Math.Abs(newPlanParsed.Windows[0].UsedPercent - 70) < 0.001 &&
+                    Math.Abs(newPlanParsed.Windows[1].UsedPercent - 22.43) < 0.01, "Current-shape response reads remaining counts and monthly ratio quotas");
+            }
+            using (var invalid = JsonDocument.Parse("""{"limits":[{"detail":{"used":"-5","limit":"500"}}]}"""))
+            {
+                try { UsageParser.Kimi(invalid.RootElement, now); check(false, "Negative Kimi usage must not become a fabricated zero"); }
+                catch (InvalidDataException) { check(true, "Negative Kimi usage must not become a fabricated zero"); }
+            }
         }
         finally { File.Delete(path); File.Delete(path + ".lock"); File.Delete(path + ".tmp"); }
     }
