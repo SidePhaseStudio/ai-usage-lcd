@@ -151,3 +151,7 @@ User feedback on the first credits build: the Claude balance should not read £-
 Self-tests: 140 passed — the signed-remainder fixture now sets `is_enabled: true`, a new fixture asserts the disabled case formats "£0.00", and both MeasureString fit checks run at the new 15px size against the 140px allowance. Live `--diagnose` confirmed Codex "469" and Claude "£0.00"; the landscape preview was re-inspected at native size with no clipping or overlap.
 
 Release build/publish: zero warnings/errors. Published SHA-256: `E7B84D44B3678C38B1BD5689F7E7F2633DC78E22D3EA70AAC65396315262DD1E`. Tray process 58992 streaming Landscape on legacy XFZX COM11 with fresh heartbeats; optical confirmation remains with the user.
+
+## 2026-10-06 (later still) — Codex balance dollar-labelled
+
+The Codex credits response carries no currency field; ChatGPT bills purchased credits in USD, so the balance now renders as "$458"-style dollar figures instead of a bare number (the "Unlimited" label is unchanged). Self-tests still 140 passed with the "$469" expectation; live diagnose read "$458" — down from $469 earlier in the evening, confirming the polling reflects real top-up spend. Published SHA-256: `C0838D936CE62B3614B34BE52B7418373F7FC03DAB377AD20661FCF77B2173FD`. Tray process 44704 streaming Landscape on legacy XFZX COM11 with fresh heartbeats; optical confirmation remains with the user.

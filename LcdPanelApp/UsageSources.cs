@@ -37,6 +37,7 @@ public static class UsageParser
         return new("Codex", plan, windows.ToArray(), now, "Live · Codex app server", Credits: CodexCredits(limits));
     }
     // Purchased top-up credits reported beside the subscription windows; absent for accounts without credits.
+    // The response carries no currency field; ChatGPT bills these credits in USD, so the balance is dollar-labelled.
     private static string? CodexCredits(JsonElement limits)
     {
         if (!limits.TryGetProperty("credits", out var credits) || credits.ValueKind != JsonValueKind.Object) return null;
@@ -44,7 +45,7 @@ public static class UsageParser
         if (!credits.TryGetProperty("hasCredits", out var has) || has.ValueKind != JsonValueKind.True) return null;
         if (!credits.TryGetProperty("balance", out var balance) || balance.ValueKind != JsonValueKind.String ||
             !double.TryParse(balance.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double value)) return null;
-        return value.ToString("#,##0", System.Globalization.CultureInfo.InvariantCulture);
+        return "$" + value.ToString("#,##0", System.Globalization.CultureInfo.InvariantCulture);
     }
     public static UsageSnapshot Claude(JsonElement root, string plan, DateTimeOffset now)
     {

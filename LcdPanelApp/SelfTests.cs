@@ -131,7 +131,7 @@ internal static class SelfTests
         Check(DashboardRenderer.UnavailableHeading(UsageSnapshot.Waiting("Claude").Fail("Offline")) == "TEMPORARILY OFFLINE", "Network errors do not request a new login");
         Check(DashboardRenderer.UnavailableHeading(UsageSnapshot.Waiting("Claude").Fail("Unauthorized", UsageFailureKind.Authentication)) == "SIGN-IN REQUIRED", "Only authentication failures request sign-in");
         using (var withCredits = JsonDocument.Parse("""{"rateLimits":{"primary":{"usedPercent":12,"windowDurationMins":300,"resetsAt":1790000000},"secondary":{"usedPercent":44,"windowDurationMins":10080,"resetsAt":1790000000},"planType":"plus","credits":{"hasCredits":true,"unlimited":false,"balance":"468.7479400000"}}}"""))
-            Check(UsageParser.Codex(withCredits.RootElement, now).Credits == "469", "Codex purchased-credit balance rounds to whole credits");
+            Check(UsageParser.Codex(withCredits.RootElement, now).Credits == "$469", "Codex purchased-credit balance rounds to whole dollars");
         Check(UsageParser.Codex(c.RootElement, now).Credits == null, "Accounts without credits show no balance line");
         using (var unlimited = JsonDocument.Parse("""{"rateLimits":{"primary":{"usedPercent":1,"windowDurationMins":300},"credits":{"hasCredits":true,"unlimited":true,"balance":"0"}}}"""))
             Check(UsageParser.Codex(unlimited.RootElement, now).Credits == "Unlimited", "Unlimited credit accounts are labelled, not numbered");

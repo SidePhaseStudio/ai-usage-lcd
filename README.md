@@ -12,7 +12,7 @@ This is a usage dashboard, not a chat client. It does not send AI prompts, estim
 
 - Five-hour and weekly (or monthly, for newer Kimi plans) usage percentages when supplied by the account.
 - Progress bars, reset countdowns and local reset dates/times.
-- Purchased top-up credit balances at the foot of the Codex and Claude cards (Codex from the `rateLimits.credits` block; Claude from `extra_usage` monthly top-ups — zero when top-ups are disabled, signed when enabled spend runs past the limit). Kimi's endpoint exposes no balance, so its card shows no credits line.
+- Purchased top-up credit balances at the foot of the Codex and Claude cards (Codex from the `rateLimits.credits` block, dollar-labelled since ChatGPT bills those credits in USD; Claude from `extra_usage` monthly top-ups — zero when top-ups are disabled, signed when enabled spend runs past the limit). Kimi's endpoint exposes no balance, so its card shows no credits line.
 - **Landscape by default:** three cards side by side (Codex, Claude, Kimi), each showing its rolling window and weekly/monthly quota.
 - Portrait option with three stacked cards; each card shows its two usage windows side by side.
 - Layout changes save immediately and repaint the LCD without extra usage queries.
