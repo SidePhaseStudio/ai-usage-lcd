@@ -155,3 +155,7 @@ Release build/publish: zero warnings/errors. Published SHA-256: `E7B84D44B3678C3
 ## 2026-10-06 (later still) — Codex balance dollar-labelled
 
 The Codex credits response carries no currency field; ChatGPT bills purchased credits in USD, so the balance now renders as "$458"-style dollar figures instead of a bare number (the "Unlimited" label is unchanged). Self-tests still 140 passed with the "$469" expectation; live diagnose read "$458" — down from $469 earlier in the evening, confirming the polling reflects real top-up spend. Published SHA-256: `C0838D936CE62B3614B34BE52B7418373F7FC03DAB377AD20661FCF77B2173FD`. Tray process 44704 streaming Landscape on legacy XFZX COM11 with fresh heartbeats; optical confirmation remains with the user.
+
+## 2026-10-06 (correction) — Codex balance is a credit count, not dollars
+
+The dollar label from the previous entry was wrong and is reverted: OpenAI documents Codex usage credits as a metering unit consumed per token at model-specific rates (one credit ≈ $0.04 of API-equivalent value), and the rateLimits balance is a credit count, not a dollar amount. The user — who bought the top-up — flagged it as tokens, and the research backed them. The Codex credits line is a bare number again ("458"-style); README corrected to match. Self-tests still 140 passed. Published SHA-256: `878BE8398FDF918EB3ABF92AE2A2C87C59C7225F2DDEDAB9C88CD7D2BED7075B`. Tray process 17572 streaming Landscape on legacy XFZX COM11; optical confirmation remains with the user.
