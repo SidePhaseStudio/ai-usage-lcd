@@ -83,7 +83,9 @@ public static class DashboardRenderer
             Text(g, "No second limit reported", x, 192, 13, Muted, false, 130);
         }
         string? notice = snapshot.Failure == UsageFailureKind.Authentication ? "SIGN-IN REQUIRED" : snapshot.RetryAt is { } retry ? $"Retry {retry.ToLocalTime():HH:mm}" : stale ? snapshot.UpdatedAt is { } updated ? $"STALE · last {updated.ToLocalTime():HH:mm}" : "No reading yet" : null;
-        if (notice != null) Text(g, notice, x, 286, 14, ClaudeColor, false, 130);
+        // Warnings sit between the windows and the credits balance at the card bottom.
+        if (notice != null) Text(g, notice, x, 274, 12, ClaudeColor, false, 130);
+        if (snapshot.Credits is { } credits) Text(g, $"Credits {credits}", x, 289, 13, accent, true, 130);
     }
     private static void DrawCard(Graphics g, UsageSnapshot snapshot, int top, Color accent, DateTimeOffset now, int refreshSeconds)
     {
@@ -109,7 +111,9 @@ public static class DashboardRenderer
         string? notice = snapshot.RetryAt is { } retryAt ? $"{(snapshot.UpdatedAt == null ? "Retry" : "STALE · retry")} {retryAt.ToLocalTime():HH:mm}" : snapshot.UpdatedAt == null ? (snapshot.IsError ? "UNAVAILABLE · no reading" : "Connecting securely...") : stale ? $"STALE · last {snapshot.UpdatedAt.Value.ToLocalTime():HH:mm}" : snapshot.Windows.Length > 2 ? $"+{snapshot.Windows.Length - 2} limits in desktop app" : null;
         if (snapshot.Failure == UsageFailureKind.Authentication) notice = "SIGN-IN REQUIRED";
         if (snapshot.Failure == UsageFailureKind.WaitingForActivity) notice = "Local feed · no reading";
-        if (notice != null) Text(g, notice, 26, top + 118, 13, stale ? ClaudeColor : Muted, false, 266);
+        // Warnings sit above the purchased-credits balance at the card bottom.
+        if (notice != null) Text(g, notice, 26, top + 105, 12, stale ? ClaudeColor : Muted, false, 266);
+        if (snapshot.Credits is { } balance) Text(g, $"Credits {balance}", 26, top + 121, 12, accent, true, 266);
     }
     private static void DrawWindowColumn(Graphics g, UsageWindow window, int x, int y, int width, Color accent, bool stale, DateTimeOffset now)
     {

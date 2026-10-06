@@ -107,16 +107,19 @@ internal static class SelfTests
         using (var measure = Graphics.FromImage(crowdedFrame))
         using (var percentFont = new Font("Segoe UI", 22, FontStyle.Bold, GraphicsUnit.Pixel))
         using (var resetFont = new Font("Segoe UI", 13, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (var creditsFont = new Font("Segoe UI", 13, FontStyle.Bold, GraphicsUnit.Pixel))
         {
             Check(measure.MeasureString("99.9%", percentFont).Width <= 136, "Enlarged fractional percentage fits its LCD column");
             Check(measure.MeasureString("23h 59m · Wed 23:59", resetFont).Width <= 136, "Compact reset text fits the LCD column");
             Check(measure.MeasureString(DashboardRenderer.CompactReset(now.AddMinutes(90), now), resetFont).Width <= 130, "Landscape compact reset text fits the narrow card");
+            Check(measure.MeasureString("Credits £-23.00", creditsFont).Width <= 130, "Credits balance fits the narrow landscape card");
+            Check(measure.MeasureString("Credits Unlimited", creditsFont).Width <= 130, "Unlimited credits label fits the narrow landscape card");
         }
         using var errorFrame = DashboardRenderer.Render(codex.Fail("Offline"), UsageSnapshot.Waiting("Claude").Fail("Login required"), kimi, now, 120);
         errorFrame.Save("artifacts/test-offline.png");
         bool HasNotice(Bitmap bitmap)
         {
-            for (int y = 152; y < 178; y++)
+            for (int y = 148; y < 160; y++)
                 for (int x = 26; x < 292; x++)
                     if (bitmap.GetPixel(x, y).ToArgb() != DashboardRenderer.Card.ToArgb()) return true;
             return false;
@@ -127,6 +130,13 @@ internal static class SelfTests
         Check(DashboardRenderer.UnavailableHeading(limited) == "RATE LIMITED", "429 is never presented as a sign-in failure");
         Check(DashboardRenderer.UnavailableHeading(UsageSnapshot.Waiting("Claude").Fail("Offline")) == "TEMPORARILY OFFLINE", "Network errors do not request a new login");
         Check(DashboardRenderer.UnavailableHeading(UsageSnapshot.Waiting("Claude").Fail("Unauthorized", UsageFailureKind.Authentication)) == "SIGN-IN REQUIRED", "Only authentication failures request sign-in");
+        using (var withCredits = JsonDocument.Parse("""{"rateLimits":{"primary":{"usedPercent":12,"windowDurationMins":300,"resetsAt":1790000000},"secondary":{"usedPercent":44,"windowDurationMins":10080,"resetsAt":1790000000},"planType":"plus","credits":{"hasCredits":true,"unlimited":false,"balance":"468.7479400000"}}}"""))
+            Check(UsageParser.Codex(withCredits.RootElement, now).Credits == "469", "Codex purchased-credit balance rounds to whole credits");
+        Check(UsageParser.Codex(c.RootElement, now).Credits == null, "Accounts without credits show no balance line");
+        using (var unlimited = JsonDocument.Parse("""{"rateLimits":{"primary":{"usedPercent":1,"windowDurationMins":300},"credits":{"hasCredits":true,"unlimited":true,"balance":"0"}}}"""))
+            Check(UsageParser.Codex(unlimited.RootElement, now).Credits == "Unlimited", "Unlimited credit accounts are labelled, not numbered");
+        using (var withExtra = JsonDocument.Parse("""{"five_hour":{"utilization":3.5,"resets_at":"2026-08-28T23:00:00+01:00"},"seven_day":{"utilization":29},"extra_usage":{"is_enabled":false,"monthly_limit":2000,"used_credits":2023.0,"currency":"GBP","decimal_places":2}}"""))
+            Check(UsageParser.Claude(withExtra.RootElement, "pro", now).Credits == "£-23.00", "Claude top-up balance shows the true signed remainder");
         var knownLimited = claude.Fail("Throttled", UsageFailureKind.RateLimited, now.AddMinutes(5));
         Check(knownLimited.IsStale(now, 120) && knownLimited.Windows[0].UsedPercent == 3 && knownLimited.RetryAt == now.AddMinutes(5), "Throttling retains known usage with stale and retry metadata");
         using var limitedFrame = DashboardRenderer.Render(codex, limited, kimi, now, 120);

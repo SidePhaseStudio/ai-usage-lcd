@@ -232,7 +232,7 @@ public sealed class MainForm : Form
     {
         string windows = string.Join("  |  ", snapshot.Windows.Select(w => $"{w.Label}: {w.UsedPercent:0.#}% used"));
         string state = snapshot.IsStale(DateTimeOffset.Now, settings.RefreshSeconds) && snapshot.UpdatedAt != null ? "STALE · " : "";
-        return $"{snapshot.Provider} · {snapshot.Plan.ToUpperInvariant()}\n{state}{snapshot.Status}\n{windows}\n" + (snapshot.UpdatedAt.HasValue ? $"Last successful read: {snapshot.UpdatedAt.Value.ToLocalTime():ddd HH:mm:ss}" : "No usage reading yet. Unknown is not 0%.");
+        return $"{snapshot.Provider} · {snapshot.Plan.ToUpperInvariant()}\n{state}{snapshot.Status}\n{windows}\n" + (snapshot.UpdatedAt.HasValue ? $"Last successful read: {snapshot.UpdatedAt.Value.ToLocalTime():ddd HH:mm:ss}" : "No usage reading yet. Unknown is not 0%.") + (snapshot.Credits is { } credits ? $"\nTop-up credits remaining: {credits}" : "");
     }
     private async void OnClosing(object? sender, FormClosingEventArgs e)
     {

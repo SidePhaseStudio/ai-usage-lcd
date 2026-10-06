@@ -12,6 +12,7 @@ This is a usage dashboard, not a chat client. It does not send AI prompts, estim
 
 - Five-hour and weekly (or monthly, for newer Kimi plans) usage percentages when supplied by the account.
 - Progress bars, reset countdowns and local reset dates/times.
+- Purchased top-up credit balances at the foot of the Codex and Claude cards (Codex from the `rateLimits.credits` block; Claude from `extra_usage` monthly top-ups, shown signed so going over the top-up limit reads as a negative balance). Kimi's endpoint exposes no balance, so its card shows no credits line.
 - **Landscape by default:** three cards side by side (Codex, Claude, Kimi), each showing its rolling window and weekly/monthly quota.
 - Portrait option with three stacked cards; each card shows its two usage windows side by side.
 - Layout changes save immediately and repaint the LCD without extra usage queries.
@@ -136,7 +137,7 @@ Kimi usage comes from the Kimi Code platform's `https://api.kimi.com/coding/v1/u
 
 No separate sign-in step is needed when the Kimi desktop app is installed and signed in: the dashboard discovers the `sk-kimi-...` coding key that app auto-provisions at `%APPDATA%\kimi-desktop\daimon-share\config.toml`. That key shares the same Kimi membership quota as the desktop app, the CLI and third-party tools. Alternatively set a `KIMI_API_KEY` / `KIMI_CODING_API_KEY` environment variable or the `KimiApiKey` setting. Only a SHA-256 fingerprint of the resolved key is cached locally, never the key itself.
 
-The card shows the rolling 5-hour window plus the weekly quota on legacy plans, or the account-level monthly total on newer plans that removed the weekly limit (the same pool Kimi desktop and web usage draw from; a code-only pool is used as fallback when the total is not reported). If no key is found, the Kimi card shows a sign-in notice and no request is made.
+The card shows the rolling 5-hour window plus the weekly quota on legacy plans, or the account-level monthly total on newer plans that removed the weekly limit (the same pool Kimi desktop and web usage draw from; a code-only pool is used as fallback when the total is not reported). If no key is found, the Kimi card shows a sign-in notice and no request is made. The Kimi usage endpoint does not expose any purchased top-up balance, so unlike Codex and Claude the Kimi card has no credits line.
 
 ## App controls and system tray
 

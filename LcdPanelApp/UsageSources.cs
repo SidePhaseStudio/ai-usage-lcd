@@ -10,7 +10,7 @@ public sealed class UsageReadException(string message, UsageFailureKind kind, Da
     public UsageFailureKind Kind { get; } = kind;
     public DateTimeOffset? RetryAt { get; } = retryAt;
 }
-public sealed record UsageSnapshot(string Provider, string Plan, UsageWindow[] Windows, DateTimeOffset? UpdatedAt, string Status, bool IsError = false, UsageFailureKind Failure = UsageFailureKind.None, DateTimeOffset? RetryAt = null)
+public sealed record UsageSnapshot(string Provider, string Plan, UsageWindow[] Windows, DateTimeOffset? UpdatedAt, string Status, bool IsError = false, UsageFailureKind Failure = UsageFailureKind.None, DateTimeOffset? RetryAt = null, string? Credits = null)
 {
     public static UsageSnapshot Waiting(string name) => new(name, "Subscription", [], null, "Connecting...");
     public bool IsStale(DateTimeOffset now, int refreshSeconds) => IsError || UpdatedAt == null || now - UpdatedAt > TimeSpan.FromSeconds(Math.Max(300, refreshSeconds * 3));
@@ -34,7 +34,17 @@ public static class UsageParser
         }
         if (windows.Count == 0) throw new InvalidDataException("Codex did not return subscription usage windows.");
         string plan = limits.TryGetProperty("planType", out var p) && p.ValueKind == JsonValueKind.String ? p.GetString()! : "Subscription";
-        return new("Codex", plan, windows.ToArray(), now, "Live · Codex app server");
+        return new("Codex", plan, windows.ToArray(), now, "Live · Codex app server", Credits: CodexCredits(limits));
+    }
+    // Purchased top-up credits reported beside the subscription windows; absent for accounts without credits.
+    private static string? CodexCredits(JsonElement limits)
+    {
+        if (!limits.TryGetProperty("credits", out var credits) || credits.ValueKind != JsonValueKind.Object) return null;
+        if (credits.TryGetProperty("unlimited", out var unlimited) && unlimited.ValueKind == JsonValueKind.True) return "Unlimited";
+        if (!credits.TryGetProperty("hasCredits", out var has) || has.ValueKind != JsonValueKind.True) return null;
+        if (!credits.TryGetProperty("balance", out var balance) || balance.ValueKind != JsonValueKind.String ||
+            !double.TryParse(balance.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double value)) return null;
+        return value.ToString("#,##0", System.Globalization.CultureInfo.InvariantCulture);
     }
     public static UsageSnapshot Claude(JsonElement root, string plan, DateTimeOffset now)
     {
@@ -47,7 +57,19 @@ public static class UsageParser
             windows.Add(new(label, used, reset));
         }
         if (windows.Count == 0) throw new InvalidDataException("Claude did not return subscription usage windows.");
-        return new("Claude", plan, windows.ToArray(), now, "Claude subscription usage (undocumented endpoint)");
+        return new("Claude", plan, windows.ToArray(), now, "Claude subscription usage (undocumented endpoint)", Credits: ClaudeCredits(root));
+    }
+    // Paid-plan top-up ("extra usage"/usage credits) balance: monthly limit minus consumed credits.
+    // May read negative when the provider lets spend run past the limit; reported as-is, never clamped to zero.
+    private static string? ClaudeCredits(JsonElement root)
+    {
+        if (!root.TryGetProperty("extra_usage", out var extra) || extra.ValueKind != JsonValueKind.Object ||
+            !extra.TryGetProperty("monthly_limit", out var limit) || limit.ValueKind != JsonValueKind.Number || !limit.TryGetDouble(out double monthlyLimit)) return null;
+        double used = extra.TryGetProperty("used_credits", out var usedElement) && usedElement.ValueKind == JsonValueKind.Number && usedElement.TryGetDouble(out double u) ? u : 0;
+        string currency = extra.TryGetProperty("currency", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString()! : "";
+        int decimals = extra.TryGetProperty("decimal_places", out var dp) && dp.TryGetInt32(out int places) ? Math.Clamp(places, 0, 2) : 2;
+        string symbol = currency.ToUpperInvariant() switch { "GBP" => "£", "USD" => "$", "EUR" => "€", "JPY" => "¥", "" => "", _ => currency + " " };
+        return symbol + (monthlyLimit - used).ToString("N" + decimals, System.Globalization.CultureInfo.InvariantCulture);
     }
     public static UsageSnapshot Kimi(JsonElement root, DateTimeOffset now)
     {
