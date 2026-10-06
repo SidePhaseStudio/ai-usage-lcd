@@ -143,3 +143,11 @@ The user asked for the purchased top-up ("credits") balance at the foot of each 
 Self-tests grew from 133 to 139: Codex balance and Unlimited parsing, absent-block null, Claude signed-currency remainder, and two MeasureString layout-fit checks ("Credits £-23.00", "Credits Unlimited" ≤ 130px at 13px bold). The HasNotice pixel-scan band in the offline-card test moved to y 148..160 after the credits glyphs intruded into the old band. Live `--diagnose` confirmed Codex "Credits 469" and Claude "Credits £-23.00" in both landscape and portrait JSON, and both rendered previews were visually inspected at native size with no overlap.
 
 Release build/publish: zero warnings/errors. Published SHA-256: `A9AD09BACDDF4F14CA8AEDA6EACCAA4E2B9444C452FE35CE30D9FE96920EF3B1`. Tray process 50084 streaming Landscape on legacy XFZX COM11 with fresh heartbeats after the swap; optical confirmation of the credits line on the physical panel remains with the user.
+
+## 2026-10-06 (later) — Claude disabled top-ups read as zero; credits line enlarged
+
+User feedback on the first credits build: the Claude balance should not read £-23.00 because the account has no top-up credits. Inspection of the live `extra_usage` block confirmed `is_enabled: false` — the limit/used pair is not a live balance when top-ups are disabled, so `UsageParser.ClaudeCredits` now reports £0.00 in that case (the signed remainder is still shown for enabled accounts that run past their limit). The credits line was also bumped from 13px to 15px bold in landscape (width allowance 130→140) and 12px to 14px in portrait per the "make it a bit bigger" request; the plan/notice text moved up slightly to keep clearance.
+
+Self-tests: 140 passed — the signed-remainder fixture now sets `is_enabled: true`, a new fixture asserts the disabled case formats "£0.00", and both MeasureString fit checks run at the new 15px size against the 140px allowance. Live `--diagnose` confirmed Codex "469" and Claude "£0.00"; the landscape preview was re-inspected at native size with no clipping or overlap.
+
+Release build/publish: zero warnings/errors. Published SHA-256: `E7B84D44B3678C38B1BD5689F7E7F2633DC78E22D3EA70AAC65396315262DD1E`. Tray process 58992 streaming Landscape on legacy XFZX COM11 with fresh heartbeats; optical confirmation remains with the user.

@@ -84,8 +84,8 @@ public static class DashboardRenderer
         }
         string? notice = snapshot.Failure == UsageFailureKind.Authentication ? "SIGN-IN REQUIRED" : snapshot.RetryAt is { } retry ? $"Retry {retry.ToLocalTime():HH:mm}" : stale ? snapshot.UpdatedAt is { } updated ? $"STALE · last {updated.ToLocalTime():HH:mm}" : "No reading yet" : null;
         // Warnings sit between the windows and the credits balance at the card bottom.
-        if (notice != null) Text(g, notice, x, 274, 12, ClaudeColor, false, 130);
-        if (snapshot.Credits is { } credits) Text(g, $"Credits {credits}", x, 289, 13, accent, true, 130);
+        if (notice != null) Text(g, notice, x, 271, 12, ClaudeColor, false, 130);
+        if (snapshot.Credits is { } credits) Text(g, $"Credits {credits}", x, 285, 15, accent, true, 140);
     }
     private static void DrawCard(Graphics g, UsageSnapshot snapshot, int top, Color accent, DateTimeOffset now, int refreshSeconds)
     {
@@ -112,8 +112,8 @@ public static class DashboardRenderer
         if (snapshot.Failure == UsageFailureKind.Authentication) notice = "SIGN-IN REQUIRED";
         if (snapshot.Failure == UsageFailureKind.WaitingForActivity) notice = "Local feed · no reading";
         // Warnings sit above the purchased-credits balance at the card bottom.
-        if (notice != null) Text(g, notice, 26, top + 105, 12, stale ? ClaudeColor : Muted, false, 266);
-        if (snapshot.Credits is { } balance) Text(g, $"Credits {balance}", 26, top + 121, 12, accent, true, 266);
+        if (notice != null) Text(g, notice, 26, top + 103, 12, stale ? ClaudeColor : Muted, false, 266);
+        if (snapshot.Credits is { } balance) Text(g, $"Credits {balance}", 26, top + 118, 14, accent, true, 266);
     }
     private static void DrawWindowColumn(Graphics g, UsageWindow window, int x, int y, int width, Color accent, bool stale, DateTimeOffset now)
     {
