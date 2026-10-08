@@ -62,19 +62,18 @@ public static class UsageParser
     }
     // Paid-plan top-up ("extra usage"/usage credits) balance: monthly limit minus consumed credits.
     // May read negative when the provider lets spend run past the limit; reported as-is, never clamped to zero.
-    // An extra_usage block flagged is_enabled:false means top-ups are not active on the account, so the
-    // limit/used pair is not a live balance — report 0 rather than a misleading signed remainder.
+    // An extra_usage block flagged is_enabled:false means top-ups are not active on the account — there is no
+    // balance worth showing, so the card omits the credits line rather than displaying a permanent zero.
     private static string? ClaudeCredits(JsonElement root)
     {
         if (!root.TryGetProperty("extra_usage", out var extra) || extra.ValueKind != JsonValueKind.Object ||
             !extra.TryGetProperty("monthly_limit", out var limit) || limit.ValueKind != JsonValueKind.Number || !limit.TryGetDouble(out double monthlyLimit)) return null;
-        bool enabled = !extra.TryGetProperty("is_enabled", out var en) || en.ValueKind != JsonValueKind.False;
+        if (extra.TryGetProperty("is_enabled", out var en) && en.ValueKind == JsonValueKind.False) return null;
         double used = extra.TryGetProperty("used_credits", out var usedElement) && usedElement.ValueKind == JsonValueKind.Number && usedElement.TryGetDouble(out double u) ? u : 0;
         string currency = extra.TryGetProperty("currency", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString()! : "";
         int decimals = extra.TryGetProperty("decimal_places", out var dp) && dp.TryGetInt32(out int places) ? Math.Clamp(places, 0, 2) : 2;
         string symbol = currency.ToUpperInvariant() switch { "GBP" => "£", "USD" => "$", "EUR" => "€", "JPY" => "¥", "" => "", _ => currency + " " };
-        double remaining = enabled ? monthlyLimit - used : 0;
-        return symbol + remaining.ToString("N" + decimals, System.Globalization.CultureInfo.InvariantCulture);
+        return symbol + (monthlyLimit - used).ToString("N" + decimals, System.Globalization.CultureInfo.InvariantCulture);
     }
     public static UsageSnapshot Kimi(JsonElement root, DateTimeOffset now)
     {

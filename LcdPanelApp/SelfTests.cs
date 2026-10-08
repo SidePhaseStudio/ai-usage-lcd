@@ -138,7 +138,7 @@ internal static class SelfTests
         using (var withExtra = JsonDocument.Parse("""{"five_hour":{"utilization":3.5,"resets_at":"2026-08-28T23:00:00+01:00"},"seven_day":{"utilization":29},"extra_usage":{"is_enabled":true,"monthly_limit":2000,"used_credits":2023.0,"currency":"GBP","decimal_places":2}}"""))
             Check(UsageParser.Claude(withExtra.RootElement, "pro", now).Credits == "£-23.00", "Claude top-up balance shows the true signed remainder");
         using (var disabledExtra = JsonDocument.Parse("""{"five_hour":{"utilization":3.5},"seven_day":{"utilization":29},"extra_usage":{"is_enabled":false,"monthly_limit":2000,"used_credits":2023.0,"currency":"GBP","decimal_places":2}}"""))
-            Check(UsageParser.Claude(disabledExtra.RootElement, "pro", now).Credits == "£0.00", "Disabled Claude top-ups read as zero, not a stale signed remainder");
+            Check(UsageParser.Claude(disabledExtra.RootElement, "pro", now).Credits == null, "Disabled Claude top-ups omit the balance line instead of showing a permanent zero");
         var knownLimited = claude.Fail("Throttled", UsageFailureKind.RateLimited, now.AddMinutes(5));
         Check(knownLimited.IsStale(now, 120) && knownLimited.Windows[0].UsedPercent == 3 && knownLimited.RetryAt == now.AddMinutes(5), "Throttling retains known usage with stale and retry metadata");
         using var limitedFrame = DashboardRenderer.Render(codex, limited, kimi, now, 120);

@@ -159,3 +159,7 @@ The Codex credits response carries no currency field; ChatGPT bills purchased cr
 ## 2026-10-06 (correction) — Codex balance is a credit count, not dollars
 
 The dollar label from the previous entry was wrong and is reverted: OpenAI documents Codex usage credits as a metering unit consumed per token at model-specific rates (one credit ≈ $0.04 of API-equivalent value), and the rateLimits balance is a credit count, not a dollar amount. The user — who bought the top-up — flagged it as tokens, and the research backed them. The Codex credits line is a bare number again ("458"-style); README corrected to match. Self-tests still 140 passed. Published SHA-256: `878BE8398FDF918EB3ABF92AE2A2C87C59C7225F2DDEDAB9C88CD7D2BED7075B`. Tray process 17572 streaming Landscape on legacy XFZX COM11; optical confirmation remains with the user.
+
+## 2026-10-08 — Claude credits line hidden while top-ups are disabled
+
+User feedback: a permanent "£0.00" on the Claude card is noise when the account has no top-up credits. `ClaudeCredits` now returns null when `extra_usage.is_enabled` is false, so the card omits the line entirely (Codex already behaved this way for accounts without a credits block). Enabled accounts still show the signed remainder. The disabled-fixture self-test now asserts null. Self-tests still 140 passed. Published SHA-256: `E91873736143BC9F9EFD73AD27A59C5BCC867EDDC0D7547F17F215C5D4DFCFE6`. Tray process 13984 streaming Landscape on legacy XFZX COM11; optical confirmation remains with the user.
