@@ -120,6 +120,15 @@ public static class UsageParser
             else if (usages.TryGetProperty("limit_month_code", out var month) && TryRatio(month, "used_ratio", out double codeMonthly))
                 windows.Add(new("Monthly", codeMonthly, IsoTime(month, "reset_time")));
         }
+        // Kimi Desktop's agent gateway currently reports one account-wide quota
+        // as totalQuota instead of the rolling-window shapes above.
+        if (windows.Count == 0 && root.TryGetProperty("totalQuota", out var totalQuota) &&
+            TryCount(totalQuota, "limit", out long totalLimit) && TryCount(totalQuota, "remaining", out long totalRemaining) && totalLimit > 0)
+        {
+            double percent = (totalLimit - totalRemaining) / (double)totalLimit * 100;
+            if (double.IsFinite(percent) && percent >= 0)
+                windows.Add(new("Quota", Math.Clamp(percent, 0, 100), IsoTime(totalQuota, "resetTime")));
+        }
         if (windows.Count == 0) throw new InvalidDataException("Kimi did not return any usage windows.");
         string plan = root.TryGetProperty("user", out var user) && user.ValueKind == JsonValueKind.Object &&
             user.TryGetProperty("membership", out var membership) && membership.TryGetProperty("level", out var level) &&

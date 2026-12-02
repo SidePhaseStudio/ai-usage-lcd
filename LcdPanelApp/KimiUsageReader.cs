@@ -34,7 +34,12 @@ public sealed class KimiUsageReader : IUsageReader
         using var gate = await LockAsync(cancellationToken);
         var now = clock();
         string accountRevision = revision();
-        State? saved = File.Exists(path) ? JsonSerializer.Deserialize<State>(await File.ReadAllTextAsync(path, cancellationToken)) : null;
+        State? saved = null;
+        if (File.Exists(path))
+        {
+            try { saved = JsonSerializer.Deserialize<State>(await File.ReadAllTextAsync(path, cancellationToken)); }
+            catch (JsonException) { File.Delete(path); }
+        }
         if (saved != null && (saved.Failures is < 0 or > 5 || saved.Snapshot is { } s &&
             (s.Provider != "Kimi" || s.Windows == null || s.Windows.Any(w => w == null || !double.IsFinite(w.UsedPercent) || w.UsedPercent < 0 || w.UsedPercent > 100))))
             throw new InvalidDataException("Kimi local cache is invalid; no request sent.");
@@ -113,12 +118,28 @@ public sealed class KimiUsageReader : IUsageReader
         // Fingerprint only; the key itself is never written to the cache file.
         return key.Length == 0 ? "missing" : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..16];
     }
+    internal static string UsageEndpointFromConfig(string config)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(config, "base_url\\s*=\\s*\"(https://[^\"\\s]+)\"");
+        return match.Success ? match.Groups[1].Value.TrimEnd('/') + "/usages" : "https://api.kimi.com/coding/v1/usages";
+    }
+    internal static string FindUsageEndpoint()
+    {
+        try
+        {
+            string configPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "kimi-desktop", "daimon-share", "config.toml");
+            if (File.Exists(configPath)) return UsageEndpointFromConfig(File.ReadAllText(configPath));
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return "https://api.kimi.com/coding/v1/usages";
+    }
     internal static async Task<UsageSnapshot> ReadLiveAsync(string configuredKey, CancellationToken cancellationToken)
     {
         string key = FindApiKey(configuredKey);
         if (key.Length == 0)
             throw new UsageReadException("No Kimi API key found. Sign in to the Kimi desktop app, or set KimiApiKey / KIMI_API_KEY.", UsageFailureKind.Authentication);
-        using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.kimi.com/coding/v1/usages");
+        using var request = new HttpRequestMessage(HttpMethod.Get, FindUsageEndpoint());
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         request.Headers.UserAgent.ParseAdd("AiUsageLcd/1.0");
         using var response = await Client.SendAsync(request, cancellationToken);

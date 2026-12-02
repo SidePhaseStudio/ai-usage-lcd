@@ -351,9 +351,9 @@ internal static class SelfTests
             check(result.RetryAt == clock.AddMinutes(5), "Success resets the escalating rate-limit count");
             clock = result.RetryAt!.Value; failure = new UsageReadException("Synthetic 401", UsageFailureKind.Authentication);
             check(Read().Failure == UsageFailureKind.Authentication, "Only real authentication failure requests renewed sign-in");
-            File.WriteAllText(path, "{invalid"); before = calls;
-            try { Read(); throw new Exception("Corrupt cache unexpectedly read"); }
-            catch (JsonException) { check(calls == before, "Corrupt scheduling file fails closed without extra request"); }
+            failure = null; File.WriteAllText(path, "{invalid"); before = calls;
+            result = Read();
+            check(calls == before + 1 && !result.IsError, "Corrupt Claude scheduling cache is discarded and refreshed");
             using var json = JsonDocument.Parse("""{"five_hour":{"utilization":3.5,"resets_at":"2026-08-28T23:59:59+01:00"},"seven_day":{"utilization":29}}""");
             var parsed = UsageParser.Claude(json.RootElement, "pro", now);
             check(parsed.Windows[0].UsedPercent == 3.5 && parsed.Windows[0].ResetsAt!.Value.Offset == TimeSpan.FromHours(1), "Subscription parser preserves fractional quota and reset offset");
@@ -397,6 +397,8 @@ internal static class SelfTests
             revision = "key-b";
             int before = calls; result = Read();
             check(result.Windows.Length == 0 && calls == before, "Changed Kimi key hides old quotas without an extra request");
+            File.WriteAllText(path, "{invalid"); result = Read();
+            check(calls == before + 1 && !result.IsError, "Corrupt Kimi scheduling cache is discarded and refreshed");
             using (var doc = JsonDocument.Parse("""{"usage":{"used":"330","limit":"1000","resetTime":"2026-09-02T12:00:00+08:00"},"limits":[{"window":{"duration":300,"timeUnit":"TIME_UNIT_MINUTE"},"detail":{"used":"42","limit":"500","resetTime":"2026-08-29T02:00:00+08:00"}}],"user":{"membership":{"level":"LEVEL_INTERMEDIATE"}}}"""))
             {
                 var parsed = UsageParser.Kimi(doc.RootElement, now);
@@ -413,6 +415,9 @@ internal static class SelfTests
                 check(UsageParser.Kimi(burst.RootElement, now).Windows[0].UsedPercent == 100, "Bursts past a soft limit clamp to a full bar instead of vanishing");
             using (var codeOnly = JsonDocument.Parse("""{"usages":{"limit_month_code":{"used_ratio":0.4,"reset_time":"2026-11-05T00:00:00Z"}}}"""))
                 check(UsageParser.Kimi(codeOnly.RootElement, now).Windows is [{ Label: "Monthly", UsedPercent: 40 }], "Code-only accounts fall back to the code monthly pool");
+            using (var desktopGateway = JsonDocument.Parse("""{"totalQuota":{"limit":"1000","remaining":"670","resetTime":"2026-12-05T00:00:00Z"}}"""))
+                check(UsageParser.Kimi(desktopGateway.RootElement, now).Windows is [{ Label: "Quota", UsedPercent: 33 }], "Kimi desktop gateway total quota is displayed when rolling windows are absent");
+            check(KimiUsageReader.UsageEndpointFromConfig("base_url = \"https://agent-gw.kimi.com/coding/v1\"") == "https://agent-gw.kimi.com/coding/v1/usages", "Kimi desktop gateway endpoint follows its configured base URL");
             using (var newShape = JsonDocument.Parse("""{"limits":[{"window":{"duration":300,"timeUnit":"TIME_UNIT_MINUTE"},"detail":{"limit":"100","remaining":"30","resetTime":"2026-08-29T02:00:00+08:00"}}],"usages":{"limit_5h":{"used_ratio":0.7,"reset_time":"2026-08-29T02:00:00+08:00"},"limit_month_total":{"used_ratio":0.2536,"reset_time":"2026-11-05T00:00:00Z"},"limit_month_code":{"used_ratio":0.9,"reset_time":"2026-11-05T00:00:00Z"}}}"""))
             {
                 var newPlanParsed = UsageParser.Kimi(newShape.RootElement, now);

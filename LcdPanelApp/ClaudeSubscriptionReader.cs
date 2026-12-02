@@ -28,7 +28,12 @@ public sealed class ClaudeSubscriptionReader : IUsageReader
         using var gate = await LockAsync(cancellationToken);
         var now = clock();
         string accountRevision = revision();
-        State? saved = File.Exists(path) ? JsonSerializer.Deserialize<State>(await File.ReadAllTextAsync(path, cancellationToken)) : null;
+        State? saved = null;
+        if (File.Exists(path))
+        {
+            try { saved = JsonSerializer.Deserialize<State>(await File.ReadAllTextAsync(path, cancellationToken)); }
+            catch (JsonException) { File.Delete(path); }
+        }
         if (saved != null && (saved.Failures is < 0 or > 5 || saved.Snapshot is { } s &&
             (s.Provider != "Claude" || s.Windows == null || s.Windows.Any(w => w == null || !double.IsFinite(w.UsedPercent) || w.UsedPercent < 0 || w.UsedPercent > 100))))
             throw new InvalidDataException("Claude local cache is invalid; no request sent.");
