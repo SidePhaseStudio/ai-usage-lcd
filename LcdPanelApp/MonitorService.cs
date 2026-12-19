@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace LcdPanelApp;
@@ -12,6 +14,7 @@ public sealed class AppSettings
     public string ClaudeStatusLinePath { get; set; } = "";
     public string ClaudeSource { get; set; } = "Subscription";
     public string KimiApiKey { get; set; } = "";
+    public string OpenAiAdminKeyProtected { get; set; } = "";
     public static string DataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CraigyBabyJ", "AiUsageLcd");
     public static string SettingsPath => Path.Combine(DataDirectory, "settings.json");
     public static AppSettings Load()
@@ -27,12 +30,20 @@ public sealed class AppSettings
         BrightnessPercent = Math.Clamp(BrightnessPercent, 0, 100);
         RefreshSeconds = Math.Clamp(RefreshSeconds, 60, 3600);
         Orientation = string.Equals(Orientation, "Portrait", StringComparison.OrdinalIgnoreCase) ? "Portrait" : "Landscape";
-        ComPort ??= ""; CodexExecutable ??= ""; ClaudeStatusLinePath ??= ""; KimiApiKey ??= "";
+        ComPort ??= ""; CodexExecutable ??= ""; ClaudeStatusLinePath ??= ""; KimiApiKey ??= ""; OpenAiAdminKeyProtected ??= "";
         ClaudeSource = string.Equals(ClaudeSource, "StatusLine", StringComparison.OrdinalIgnoreCase) ? "StatusLine" : "Subscription";
         ComPort = ComPort.Trim().ToUpperInvariant();
         if (ComPort.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(ComPort, @"^COM\d+$")) throw new InvalidDataException("COM port must be blank (automatic) or COM followed by a number.");
     }
     public void Save() => SaveTo(SettingsPath);
+    public string? GetOpenAiAdminKey()
+    {
+        if (string.IsNullOrWhiteSpace(OpenAiAdminKeyProtected)) return null;
+        try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(OpenAiAdminKeyProtected), null, DataProtectionScope.CurrentUser)); }
+        catch (CryptographicException) { return null; }
+        catch (FormatException) { return null; }
+    }
+    public void SetOpenAiAdminKey(string key) => OpenAiAdminKeyProtected = Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(key.Trim()), null, DataProtectionScope.CurrentUser));
     internal void SaveTo(string path)
     {
         Normalize();

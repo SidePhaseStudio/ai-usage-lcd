@@ -61,6 +61,9 @@ public sealed class MainForm : Form
         claudeStatus = AddLabel("Claude · connecting...", 376, 158, 465, 62, 10);
         kimiStatus = AddLabel("Kimi · connecting...", 376, 224, 465, 62, 10);
         lcdStatus = AddLabel("Looking for LCD...", 376, 292, 460, 30, 10);
+        AddLabel("OpenAI admin key", 376, 329, 114, 24, 10);
+        var openAiAdminKey = new TextBox { Name = "OpenAiAdminKey", Location = new(490, 326), Width = 240, UseSystemPasswordChar = true, PlaceholderText = string.IsNullOrWhiteSpace(settings.OpenAiAdminKeyProtected) ? "Optional · enables API today" : "Saved · paste to replace" };
+        Controls.Add(openAiAdminKey);
         var brightnessLabel = AddLabel("Brightness N/A", 376, 356, 114, 24, 10);
         var brightness = new NumericUpDown { Location = new(490, 354), Width = 70, Minimum = 0, Maximum = 100, Value = settings.BrightnessPercent };
         Controls.Add(brightness);
@@ -74,18 +77,34 @@ public sealed class MainForm : Form
         AddLabel("LCD port", 376, 399, 100, 24, 10);
         var port = new TextBox { Location = new(490, 396), Width = 100, PlaceholderText = "Auto", Text = settings.ComPort };
         Controls.Add(port);
+        AddButton("Clear API key", 740, 326, 70, () =>
+        {
+            string oldOpenAiAdminKey = settings.OpenAiAdminKeyProtected;
+            try
+            {
+                settings.OpenAiAdminKeyProtected = ""; settings.Save(); OpenAiApiCosts.ForgetCache();
+                openAiAdminKey.Clear(); openAiAdminKey.PlaceholderText = "Optional · enables API today"; monitor.RequestRefresh();
+            }
+            catch (Exception ex)
+            {
+                settings.OpenAiAdminKeyProtected = oldOpenAiAdminKey;
+                MessageBox.Show(this, ex.Message, "API key not cleared", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        });
         AddButton("Save settings", 609, 393, 201, () =>
         {
-            string oldPort = settings.ComPort;
+            string oldPort = settings.ComPort, oldOpenAiAdminKey = settings.OpenAiAdminKeyProtected;
             int oldBrightness = settings.BrightnessPercent, oldRefresh = settings.RefreshSeconds;
             try
             {
                 settings.ComPort = port.Text; settings.BrightnessPercent = (int)brightness.Value; settings.RefreshSeconds = (int)refresh.Value;
-                settings.Save(); if (oldPort != settings.ComPort) panel.Reconnect(); monitor.RequestRefresh();
+                if (!string.IsNullOrWhiteSpace(openAiAdminKey.Text)) settings.SetOpenAiAdminKey(openAiAdminKey.Text);
+                settings.Save(); OpenAiApiCosts.ForgetCache(); openAiAdminKey.Clear(); openAiAdminKey.PlaceholderText = string.IsNullOrWhiteSpace(settings.OpenAiAdminKeyProtected) ? "Optional · enables API today" : "Saved · paste to replace";
+                if (oldPort != settings.ComPort) panel.Reconnect(); monitor.RequestRefresh();
             }
             catch (Exception ex)
             {
-                settings.ComPort = oldPort; settings.BrightnessPercent = oldBrightness; settings.RefreshSeconds = oldRefresh;
+                settings.ComPort = oldPort; settings.BrightnessPercent = oldBrightness; settings.RefreshSeconds = oldRefresh; settings.OpenAiAdminKeyProtected = oldOpenAiAdminKey;
                 MessageBox.Show(this, ex.Message, "Settings not saved", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         });

@@ -196,9 +196,10 @@ internal static class OpenAiApiCosts
     private static DateTimeOffset notBefore;
     private static string? cached;
 
-    internal static async Task<string?> TodayAsync(CancellationToken cancellationToken)
+    internal static void ForgetCache() { cached = null; notBefore = default; }
+    internal static async Task<string?> TodayAsync(string? configuredKey, CancellationToken cancellationToken)
     {
-        string? key = Environment.GetEnvironmentVariable("OPENAI_ADMIN_KEY");
+        string? key = string.IsNullOrWhiteSpace(configuredKey) ? Environment.GetEnvironmentVariable("OPENAI_ADMIN_KEY") : configuredKey;
         if (string.IsNullOrWhiteSpace(key)) return null;
         if (notBefore > DateTimeOffset.UtcNow) return cached;
         try
@@ -290,7 +291,7 @@ public sealed class CodexReader(AppSettings settings) : IUsageReader
             await SendAsync(process, new { id = 2, method = "account/rateLimits/read" }, ct);
             var result = await ReceiveAsync(process, 2, ct);
             var snapshot = UsageParser.Codex(result, DateTimeOffset.UtcNow);
-            return snapshot with { ApiSpend = await OpenAiApiCosts.TodayAsync(ct) };
+            return snapshot with { ApiSpend = await OpenAiApiCosts.TodayAsync(settings.GetOpenAiAdminKey(), ct) };
         }
         finally
         {

@@ -13,7 +13,7 @@ This is a usage dashboard, not a chat client. It does not send AI prompts, estim
 - Five-hour and weekly (or monthly, for newer Kimi plans) usage percentages when supplied by the account.
 - Progress bars, reset countdowns and local reset dates/times.
 - Purchased top-up credit balances at the foot of the Codex and Claude cards (Codex from the `rateLimits.credits` block — a credit count, since Codex meters usage in credits per token rather than money; Claude from `extra_usage` monthly top-ups — the line is hidden while top-ups are disabled and signed when enabled spend runs past the limit). Kimi's endpoint exposes no balance, so its card shows no credits line.
-- Optional **API today** spend on the Codex card, read from OpenAI's documented organization costs API when `OPENAI_ADMIN_KEY` is set as a Windows environment variable. The key is never stored in app settings, cache, diagnostics or the repository.
+- Optional **API today** spend on the Codex card, read from OpenAI's documented organization costs API when an Admin API key is saved through the app settings. The key is protected for the current Windows user and never stored in the repository, cache or diagnostics.
 - **Landscape by default:** three cards side by side (Codex, Claude, Kimi), each showing its rolling window and weekly/monthly quota.
 - Portrait option with three stacked cards; each card shows its two usage windows side by side.
 - Layout changes save immediately and repaint the LCD without extra usage queries.
@@ -82,13 +82,7 @@ The LCD app launches a short-lived local `codex app-server` and sends `initializ
 
 #### Optional OpenAI API spend
 
-To add **API today** to the Codex card, create an [OpenAI Admin API key](https://platform.openai.com/settings/organization/admin-keys) for the API organization whose spend you want to monitor, then set it privately on Windows:
-
-```powershell
-setx OPENAI_ADMIN_KEY "your-admin-key"
-```
-
-Close and reopen the LCD app after running this command. The app reads the documented organization costs API once every five minutes, sums the current local calendar day, and displays the amount in the card. It never stores or logs the key. This is API spend only; OpenAI does not provide a supported live prepaid-credit-balance API.
+To add **API today** to the Codex card, create an [OpenAI Admin API key](https://platform.openai.com/settings/organization/admin-keys) for the API organization whose spend you want to monitor. Open the LCD app, paste it in **OpenAI admin key**, and choose **Save settings**. The box remains blank after saving and the encrypted value can be removed with **Clear API key**. The app reads the documented organization costs API once every five minutes, sums the current local calendar day, and displays the amount in the card. This is API spend only; OpenAI does not provide a supported live prepaid-credit-balance API.
 
 If the app shows Plus when you expected Pro, check which account the CLI is using. The displayed plan comes from the provider and cannot be fixed by editing a label.
 
