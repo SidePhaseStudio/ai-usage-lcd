@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net.Http.Headers;
 using System.Text.Json;
 
 namespace LcdPanelApp;
@@ -10,7 +11,7 @@ public sealed class UsageReadException(string message, UsageFailureKind kind, Da
     public UsageFailureKind Kind { get; } = kind;
     public DateTimeOffset? RetryAt { get; } = retryAt;
 }
-public sealed record UsageSnapshot(string Provider, string Plan, UsageWindow[] Windows, DateTimeOffset? UpdatedAt, string Status, bool IsError = false, UsageFailureKind Failure = UsageFailureKind.None, DateTimeOffset? RetryAt = null, string? Credits = null)
+public sealed record UsageSnapshot(string Provider, string Plan, UsageWindow[] Windows, DateTimeOffset? UpdatedAt, string Status, bool IsError = false, UsageFailureKind Failure = UsageFailureKind.None, DateTimeOffset? RetryAt = null, string? Credits = null, string? ApiSpend = null)
 {
     public static UsageSnapshot Waiting(string name) => new(name, "Subscription", [], null, "Connecting...");
     public bool IsStale(DateTimeOffset now, int refreshSeconds) => IsError || UpdatedAt == null || now - UpdatedAt > TimeSpan.FromSeconds(Math.Max(300, refreshSeconds * 3));
@@ -189,6 +190,55 @@ public static class UsageParser
 
 public interface IUsageReader { Task<UsageSnapshot> ReadAsync(CancellationToken cancellationToken); }
 
+internal static class OpenAiApiCosts
+{
+    private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(15) };
+    private static DateTimeOffset notBefore;
+    private static string? cached;
+
+    internal static async Task<string?> TodayAsync(CancellationToken cancellationToken)
+    {
+        string? key = Environment.GetEnvironmentVariable("OPENAI_ADMIN_KEY");
+        if (string.IsNullOrWhiteSpace(key)) return null;
+        if (notBefore > DateTimeOffset.UtcNow) return cached;
+        try
+        {
+            var localMidnight = new DateTimeOffset(DateTime.Today, TimeZoneInfo.Local.GetUtcOffset(DateTime.Today)).ToUniversalTime();
+            string url = $"https://api.openai.com/v1/organization/costs?start_time={localMidnight.ToUnixTimeSeconds()}&end_time={DateTimeOffset.UtcNow.ToUnixTimeSeconds()}&bucket_width=1d";
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+            using var response = await Client.SendAsync(request, cancellationToken);
+            if (!response.IsSuccessStatusCode) return null;
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(cancellationToken));
+            cached = ParseTodayCost(document.RootElement);
+            notBefore = DateTimeOffset.UtcNow.AddMinutes(5);
+            return cached;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch { return null; }
+    }
+
+    internal static string? ParseTodayCost(JsonElement root)
+    {
+        if (!root.TryGetProperty("data", out var buckets) || buckets.ValueKind != JsonValueKind.Array) return null;
+        double total = 0; string currency = "USD"; bool found = false;
+        foreach (JsonElement bucket in buckets.EnumerateArray())
+        {
+            if (!bucket.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Array) continue;
+            foreach (JsonElement result in results.EnumerateArray())
+            {
+                if (!result.TryGetProperty("amount", out var amount) || amount.ValueKind != JsonValueKind.Object ||
+                    !amount.TryGetProperty("value", out var value) || !value.TryGetDouble(out double cost) || !double.IsFinite(cost)) continue;
+                total += cost; found = true;
+                if (amount.TryGetProperty("currency", out var code) && code.ValueKind == JsonValueKind.String) currency = code.GetString() ?? currency;
+            }
+        }
+        if (!found) return null;
+        string prefix = currency.Equals("USD", StringComparison.OrdinalIgnoreCase) ? "$" : currency.ToUpperInvariant() + " ";
+        return prefix + total.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+    }
+}
+
 public sealed class CodexReader(AppSettings settings) : IUsageReader
 {
     public static string? FindExecutable(string configured)
@@ -231,7 +281,8 @@ public sealed class CodexReader(AppSettings settings) : IUsageReader
             await SendAsync(process, new { method = "initialized", @params = new { } }, ct);
             await SendAsync(process, new { id = 2, method = "account/rateLimits/read" }, ct);
             var result = await ReceiveAsync(process, 2, ct);
-            return UsageParser.Codex(result, DateTimeOffset.UtcNow);
+            var snapshot = UsageParser.Codex(result, DateTimeOffset.UtcNow);
+            return snapshot with { ApiSpend = await OpenAiApiCosts.TodayAsync(ct) };
         }
         finally
         {

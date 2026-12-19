@@ -135,6 +135,8 @@ internal static class SelfTests
         Check(UsageParser.Codex(c.RootElement, now).Credits == null, "Accounts without credits show no balance line");
         using (var unlimited = JsonDocument.Parse("""{"rateLimits":{"primary":{"usedPercent":1,"windowDurationMins":300},"credits":{"hasCredits":true,"unlimited":true,"balance":"0"}}}"""))
             Check(UsageParser.Codex(unlimited.RootElement, now).Credits == "Unlimited", "Unlimited credit accounts are labelled, not numbered");
+        using (var apiCosts = JsonDocument.Parse("""{"data":[{"results":[{"amount":{"value":0.06,"currency":"usd"}},{"amount":{"value":1.2,"currency":"usd"}}]}]}"""))
+            Check(OpenAiApiCosts.ParseTodayCost(apiCosts.RootElement) == "$1.26", "OpenAI organisation costs aggregate into today's API spend");
         using (var withExtra = JsonDocument.Parse("""{"five_hour":{"utilization":3.5,"resets_at":"2026-08-28T23:00:00+01:00"},"seven_day":{"utilization":29},"extra_usage":{"is_enabled":true,"monthly_limit":2000,"used_credits":2023.0,"currency":"GBP","decimal_places":2}}"""))
             Check(UsageParser.Claude(withExtra.RootElement, "pro", now).Credits == "£-23.00", "Claude top-up balance shows the true signed remainder");
         using (var disabledExtra = JsonDocument.Parse("""{"five_hour":{"utilization":3.5},"seven_day":{"utilization":29},"extra_usage":{"is_enabled":false,"monthly_limit":2000,"used_credits":2023.0,"currency":"GBP","decimal_places":2}}"""))
