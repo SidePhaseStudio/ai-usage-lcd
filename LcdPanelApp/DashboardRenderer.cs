@@ -63,7 +63,7 @@ public static class DashboardRenderer
         for (int i = 0; i < Math.Min(2, snapshot.Windows.Length); i++)
         {
             var window = snapshot.Windows[i];
-            int y = 100 + i * 92;
+            int y = 96 + i * 75;
             Text(g, window.Label, x, y, 17, Muted, true, 130);
             Text(g, $"{window.UsedPercent:0.#}%", x, y + 19, 26, stale ? Muted : White, true, 130);
             using var track = new SolidBrush(Color.FromArgb(46, 57, 72));
@@ -83,11 +83,16 @@ public static class DashboardRenderer
             Text(g, "No second limit reported", x, 192, 13, Muted, false, 130);
         }
         string? notice = snapshot.Failure == UsageFailureKind.Authentication ? "SIGN-IN REQUIRED" : snapshot.RetryAt is { } retry ? $"Retry {retry.ToLocalTime():HH:mm}" : stale ? snapshot.UpdatedAt is { } updated ? $"STALE · last {updated.ToLocalTime():HH:mm}" : "No reading yet" : null;
-        string? api = snapshot.ApiStatus ?? (snapshot.ApiSpend is { } today ? snapshot.ApiSpendMonth is { } month ? $"API {today} · M {month}" : $"API today {today}" : null);
-        if (api != null) Text(g, api, x, 255, 12, snapshot.ApiStatus == null ? accent : ClaudeColor, true, 140);
+        if (snapshot.ApiStatus is { } apiStatus)
+            Text(g, apiStatus, x, 255, 13, ClaudeColor, true, 140);
+        else if (notice == null && snapshot.ApiSpend is { } today)
+        {
+            Text(g, $"API TODAY {today}", x, 249, 14, accent, true, 140);
+            if (snapshot.ApiSpendMonth is { } month) Text(g, $"API MONTH {month}", x, 267, 14, accent, true, 140);
+        }
         // Warnings sit between the windows and the credits balance at the card bottom.
         if (notice != null) Text(g, notice, x, 271, 12, ClaudeColor, false, 130);
-        if (snapshot.Credits is { } credits) Text(g, $"Credits {credits}", x, 285, 15, accent, true, 140);
+        if (snapshot.ApiSpend == null && snapshot.Credits is { } credits) Text(g, $"Credits {credits}", x, 285, 15, accent, true, 140);
     }
     private static void DrawCard(Graphics g, UsageSnapshot snapshot, int top, Color accent, DateTimeOffset now, int refreshSeconds)
     {
@@ -113,11 +118,16 @@ public static class DashboardRenderer
         string? notice = snapshot.RetryAt is { } retryAt ? $"{(snapshot.UpdatedAt == null ? "Retry" : "STALE · retry")} {retryAt.ToLocalTime():HH:mm}" : snapshot.UpdatedAt == null ? (snapshot.IsError ? "UNAVAILABLE · no reading" : "Connecting securely...") : stale ? $"STALE · last {snapshot.UpdatedAt.Value.ToLocalTime():HH:mm}" : snapshot.Windows.Length > 2 ? $"+{snapshot.Windows.Length - 2} limits in desktop app" : null;
         if (snapshot.Failure == UsageFailureKind.Authentication) notice = "SIGN-IN REQUIRED";
         if (snapshot.Failure == UsageFailureKind.WaitingForActivity) notice = "Local feed · no reading";
-        string? api = snapshot.ApiStatus ?? (snapshot.ApiSpend is { } today ? snapshot.ApiSpendMonth is { } month ? $"API today {today} · month {month}" : $"API today {today}" : null);
-        if (notice == null && api != null) Text(g, api, 26, top + 103, 12, snapshot.ApiStatus == null ? accent : ClaudeColor, true, 266);
+        if (notice == null && snapshot.ApiStatus is { } apiStatus)
+            Text(g, apiStatus, 26, top + 103, 13, ClaudeColor, true, 266);
+        else if (notice == null && snapshot.ApiSpend is { } today)
+        {
+            Text(g, $"API TODAY {today}", 26, top + 97, 14, accent, true, 266);
+            if (snapshot.ApiSpendMonth is { } month) Text(g, $"API MONTH {month}", 26, top + 113, 14, accent, true, 266);
+        }
         // Warnings sit above the purchased-credits balance at the card bottom.
         if (notice != null) Text(g, notice, 26, top + 103, 12, stale ? ClaudeColor : Muted, false, 266);
-        if (snapshot.Credits is { } balance) Text(g, $"Credits {balance}", 26, top + 118, 14, accent, true, 266);
+        if (snapshot.ApiSpend == null && snapshot.Credits is { } balance) Text(g, $"Credits {balance}", 26, top + 118, 14, accent, true, 266);
     }
     private static void DrawWindowColumn(Graphics g, UsageWindow window, int x, int y, int width, Color accent, bool stale, DateTimeOffset now)
     {
@@ -127,7 +137,7 @@ public static class DashboardRenderer
         g.FillRectangle(track, x, y + 45, width, 5);
         using var fill = new SolidBrush(stale ? Muted : window.UsedPercent >= 90 ? Color.FromArgb(245, 109, 110) : accent);
         if (window.UsedPercent > 0) g.FillRectangle(fill, x, y + 45, (float)(width * Math.Clamp(window.UsedPercent, 0, 100) / 100), 5);
-        Text(g, CompactReset(window.ResetsAt, now), x, y + 54, 13, Muted, false, width);
+        Text(g, CompactReset(window.ResetsAt, now), x, y + 50, 13, Muted, false, width);
     }
     internal static string UnavailableHeading(UsageSnapshot snapshot) => !snapshot.IsError ? "READING USAGE" : snapshot.Failure switch
     {

@@ -96,6 +96,8 @@ internal static class SelfTests
         using var landscape = DashboardRenderer.RenderLandscape(codex, claude, kimi, now, 120);
         Check(landscape.Width == 480 && landscape.Height == 320, "Landscape layout is a native 480x320 frame");
         landscape.Save("artifacts/test-landscape.png");
+        using (var apiLandscape = DashboardRenderer.RenderLandscape(codex with { ApiSpend = "$0.00", ApiSpendMonth = "$12.34" }, claude, kimi, now, 120))
+            apiLandscape.Save("artifacts/test-api-landscape.png");
         using var staleLandscape = DashboardRenderer.RenderLandscape(codex.Fail("Offline"), claude.Fail("Offline"), kimi.Fail("Offline"), now, 120);
         staleLandscape.Save("artifacts/test-landscape-stale.png");
         landscape.RotateFlip(RotateFlipType.Rotate270FlipNone);
