@@ -208,14 +208,22 @@ internal static class OpenAiApiCosts
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
             using var response = await Client.SendAsync(request, cancellationToken);
-            if (!response.IsSuccessStatusCode) return null;
+            if (!response.IsSuccessStatusCode)
+            {
+                notBefore = DateTimeOffset.UtcNow.AddMinutes(5);
+                return null;
+            }
             using var document = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(cancellationToken));
             cached = ParseTodayCost(document.RootElement);
             notBefore = DateTimeOffset.UtcNow.AddMinutes(5);
             return cached;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch { return null; }
+        catch
+        {
+            notBefore = DateTimeOffset.UtcNow.AddMinutes(5);
+            return null;
+        }
     }
 
     internal static string? ParseTodayCost(JsonElement root)
