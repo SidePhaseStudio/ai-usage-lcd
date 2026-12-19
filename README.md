@@ -82,7 +82,7 @@ The LCD app launches a short-lived local `codex app-server` and sends `initializ
 
 #### Optional OpenAI API spend
 
-To add **API today** to the Codex card, create an [OpenAI Admin API key](https://platform.openai.com/settings/organization/admin-keys) for the API organization whose spend you want to monitor. Open the LCD app, paste it in **OpenAI admin key**, and choose **Save settings**. The box remains blank after saving and the encrypted value can be removed with **Clear API key**. The app reads the documented organization costs API once every five minutes, sums the current local calendar day, and displays the amount in the card. This is API spend only; OpenAI does not provide a supported live prepaid-credit-balance API.
+To add API spend to the Codex card, create an [OpenAI Admin API key](https://platform.openai.com/settings/organization/admin-keys) for the API organization whose spend you want to monitor. Open the LCD app, paste it in **OpenAI admin key**, and choose **Save settings**. The box remains blank after saving and the encrypted value can be removed with **Clear API key**. The app reads the documented organization costs API once every five minutes and displays today's and month-to-date spend, including `$0.00` when the key is valid but there has been no spend. A rejected key is shown plainly on the LCD. This is API spend only; OpenAI does not provide a supported live prepaid-credit-balance API.
 
 If the app shows Plus when you expected Pro, check which account the CLI is using. The displayed plan comes from the provider and cannot be fixed by editing a label.
 

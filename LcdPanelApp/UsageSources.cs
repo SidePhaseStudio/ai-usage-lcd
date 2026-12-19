@@ -11,7 +11,7 @@ public sealed class UsageReadException(string message, UsageFailureKind kind, Da
     public UsageFailureKind Kind { get; } = kind;
     public DateTimeOffset? RetryAt { get; } = retryAt;
 }
-public sealed record UsageSnapshot(string Provider, string Plan, UsageWindow[] Windows, DateTimeOffset? UpdatedAt, string Status, bool IsError = false, UsageFailureKind Failure = UsageFailureKind.None, DateTimeOffset? RetryAt = null, string? Credits = null, string? ApiSpend = null)
+public sealed record UsageSnapshot(string Provider, string Plan, UsageWindow[] Windows, DateTimeOffset? UpdatedAt, string Status, bool IsError = false, UsageFailureKind Failure = UsageFailureKind.None, DateTimeOffset? RetryAt = null, string? Credits = null, string? ApiSpend = null, string? ApiSpendMonth = null, string? ApiStatus = null)
 {
     public static UsageSnapshot Waiting(string name) => new(name, "Subscription", [], null, "Connecting...");
     public bool IsStale(DateTimeOffset now, int refreshSeconds) => IsError || UpdatedAt == null || now - UpdatedAt > TimeSpan.FromSeconds(Math.Max(300, refreshSeconds * 3));
@@ -192,59 +192,62 @@ public interface IUsageReader { Task<UsageSnapshot> ReadAsync(CancellationToken 
 
 internal static class OpenAiApiCosts
 {
+    internal sealed record Summary(string Today, string Month);
     private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(15) };
     private static DateTimeOffset notBefore;
-    private static string? cached;
+    private static Summary? cached;
 
     internal static void ForgetCache() { cached = null; notBefore = default; }
-    internal static async Task<string?> TodayAsync(string? configuredKey, CancellationToken cancellationToken)
+    internal static async Task<(Summary? Costs, string? Status)> CurrentAsync(string? configuredKey, CancellationToken cancellationToken)
     {
         string? key = string.IsNullOrWhiteSpace(configuredKey) ? Environment.GetEnvironmentVariable("OPENAI_ADMIN_KEY") : configuredKey;
-        if (string.IsNullOrWhiteSpace(key)) return null;
-        if (notBefore > DateTimeOffset.UtcNow) return cached;
+        if (string.IsNullOrWhiteSpace(key)) return (null, null);
+        if (notBefore > DateTimeOffset.UtcNow) return (cached, cached == null ? "API COSTS UNAVAILABLE" : null);
         try
         {
-            var localMidnight = new DateTimeOffset(DateTime.Today, TimeZoneInfo.Local.GetUtcOffset(DateTime.Today)).ToUniversalTime();
-            string url = $"https://api.openai.com/v1/organization/costs?start_time={localMidnight.ToUnixTimeSeconds()}&end_time={DateTimeOffset.UtcNow.ToUnixTimeSeconds()}&bucket_width=1d";
+            DateTime monthStart = new(DateTime.Today.Year, DateTime.Today.Month, 1);
+            var localMonthStart = new DateTimeOffset(monthStart, TimeZoneInfo.Local.GetUtcOffset(monthStart)).ToUniversalTime();
+            string url = $"https://api.openai.com/v1/organization/costs?start_time={localMonthStart.ToUnixTimeSeconds()}&end_time={DateTimeOffset.UtcNow.ToUnixTimeSeconds()}&bucket_width=1d";
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
             using var response = await Client.SendAsync(request, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
                 notBefore = DateTimeOffset.UtcNow.AddMinutes(5);
-                return null;
+                return (null, response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden ? "API KEY REJECTED" : response.StatusCode == System.Net.HttpStatusCode.TooManyRequests ? "API COSTS RATE LIMITED" : "API COSTS UNAVAILABLE");
             }
             using var document = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(cancellationToken));
-            cached = ParseTodayCost(document.RootElement);
+            cached = ParseSummary(document.RootElement, DateTimeOffset.Now);
             notBefore = DateTimeOffset.UtcNow.AddMinutes(5);
-            return cached;
+            return (cached, null);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch
         {
             notBefore = DateTimeOffset.UtcNow.AddMinutes(5);
-            return null;
+            return (null, "API COSTS UNAVAILABLE");
         }
     }
 
-    internal static string? ParseTodayCost(JsonElement root)
+    internal static Summary? ParseSummary(JsonElement root, DateTimeOffset now)
     {
         if (!root.TryGetProperty("data", out var buckets) || buckets.ValueKind != JsonValueKind.Array) return null;
-        double total = 0; string currency = "USD"; bool found = false;
+        double today = 0, month = 0; string currency = "USD";
         foreach (JsonElement bucket in buckets.EnumerateArray())
         {
             if (!bucket.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Array) continue;
+            bool isToday = bucket.TryGetProperty("start_time", out var start) && start.TryGetInt64(out long seconds) && DateTimeOffset.FromUnixTimeSeconds(seconds).ToLocalTime().Date == now.LocalDateTime.Date;
             foreach (JsonElement result in results.EnumerateArray())
             {
                 if (!result.TryGetProperty("amount", out var amount) || amount.ValueKind != JsonValueKind.Object ||
                     !amount.TryGetProperty("value", out var value) || !value.TryGetDouble(out double cost) || !double.IsFinite(cost)) continue;
-                total += cost; found = true;
+                month += cost;
+                if (isToday) today += cost;
                 if (amount.TryGetProperty("currency", out var code) && code.ValueKind == JsonValueKind.String) currency = code.GetString() ?? currency;
             }
         }
-        if (!found) return null;
         string prefix = currency.Equals("USD", StringComparison.OrdinalIgnoreCase) ? "$" : currency.ToUpperInvariant() + " ";
-        return prefix + total.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+        return new(prefix + today.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), prefix + month.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
     }
 }
 
@@ -291,7 +294,8 @@ public sealed class CodexReader(AppSettings settings) : IUsageReader
             await SendAsync(process, new { id = 2, method = "account/rateLimits/read" }, ct);
             var result = await ReceiveAsync(process, 2, ct);
             var snapshot = UsageParser.Codex(result, DateTimeOffset.UtcNow);
-            return snapshot with { ApiSpend = await OpenAiApiCosts.TodayAsync(settings.GetOpenAiAdminKey(), ct) };
+            var api = await OpenAiApiCosts.CurrentAsync(settings.GetOpenAiAdminKey(), ct);
+            return snapshot with { ApiSpend = api.Costs?.Today, ApiSpendMonth = api.Costs?.Month, ApiStatus = api.Status };
         }
         finally
         {

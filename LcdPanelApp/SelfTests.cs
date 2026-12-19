@@ -135,8 +135,19 @@ internal static class SelfTests
         Check(UsageParser.Codex(c.RootElement, now).Credits == null, "Accounts without credits show no balance line");
         using (var unlimited = JsonDocument.Parse("""{"rateLimits":{"primary":{"usedPercent":1,"windowDurationMins":300},"credits":{"hasCredits":true,"unlimited":true,"balance":"0"}}}"""))
             Check(UsageParser.Codex(unlimited.RootElement, now).Credits == "Unlimited", "Unlimited credit accounts are labelled, not numbered");
-        using (var apiCosts = JsonDocument.Parse("""{"data":[{"results":[{"amount":{"value":0.06,"currency":"usd"}},{"amount":{"value":1.2,"currency":"usd"}}]}]}"""))
-            Check(OpenAiApiCosts.ParseTodayCost(apiCosts.RootElement) == "$1.26", "OpenAI organisation costs aggregate into today's API spend");
+        long todayStart = new DateTimeOffset(now.LocalDateTime.Date, now.Offset).ToUnixTimeSeconds();
+        string apiCostsJson = JsonSerializer.Serialize(new { data = new object[]
+        {
+            new { start_time = todayStart, results = new[] { new { amount = new { value = 0.06, currency = "usd" } }, new { amount = new { value = 1.2, currency = "usd" } } } },
+            new { start_time = 0L, results = new[] { new { amount = new { value = 2.0, currency = "usd" } } } }
+        }});
+        using (var apiCosts = JsonDocument.Parse(apiCostsJson))
+        {
+            var summary = OpenAiApiCosts.ParseSummary(apiCosts.RootElement, now);
+            Check(summary?.Today == "$1.26" && summary.Month == "$3.26", "OpenAI organisation costs report today and month-to-date spend");
+        }
+        using (var emptyApiCosts = JsonDocument.Parse("""{"data":[]}"""))
+            Check(OpenAiApiCosts.ParseSummary(emptyApiCosts.RootElement, now)?.Today == "$0.00", "A valid OpenAI costs response with no activity shows zero spend");
         var protectedSettings = new AppSettings(); protectedSettings.SetOpenAiAdminKey("sk-admin-example");
         Check(protectedSettings.GetOpenAiAdminKey() == "sk-admin-example" && !protectedSettings.OpenAiAdminKeyProtected.Contains("sk-admin-example"), "OpenAI admin key is protected for the current Windows user");
         using (var withExtra = JsonDocument.Parse("""{"five_hour":{"utilization":3.5,"resets_at":"2026-08-28T23:00:00+01:00"},"seven_day":{"utilization":29},"extra_usage":{"is_enabled":true,"monthly_limit":2000,"used_credits":2023.0,"currency":"GBP","decimal_places":2}}"""))
